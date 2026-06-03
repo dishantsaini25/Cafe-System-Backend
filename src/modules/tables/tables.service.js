@@ -1,0 +1,137 @@
+"use strict";
+
+const QRCode = require("qrcode");
+const tablesRepository = require("./tables.repository");
+const { NotFoundError, ConflictError } = require("../../utils/errors");
+const { cache } = require("../../config/redis");
+const { getSocketInstance } = require("../../sockets");
+const logger = require("../../config/logger");
+
+const CACHE_KEY = "all_tables";
+const CACHE_TTL = 60;
+
+class TablesService {
+  async getAll() {
+    const cached = await cache.get(CACHE_KEY);
+    if (cached) return cached;
+
+    const tables = await tablesRepository.findAll();
+    const result = tables.map((t) => ({
+      ...t,
+      activeOrders: t._count?.orders || 0,
+      _count: undefined,
+    }));
+    await cache.set(CACHE_KEY, result, CACHE_TTL);
+    return result;
+  }
+
+  async getById(id) {
+    const table = await tablesRepository.findById(id);
+    if (!table) throw new NotFoundError("Table");
+    return table;
+  }
+
+  async create(data) {
+    const existing = await tablesRepository.findByNumber(data.number);
+    if (existing) throw new ConflictError(`Table ${data.number} already exists`);
+
+    const table = await tablesRepository.create({
+      number: data.number,
+      capacity: data.capacity,
+      area: data.area || "INDOOR",
+    });
+
+    // Auto-generate QR
+    const qrData = await this._generateQrData(table);
+    await tablesRepository.updateQr(table.id, qrData.dataUrl, qrData.qrCodeId);
+
+    await cache.del(CACHE_KEY);
+    logger.info(`Table ${data.number} created`);
+    return tablesRepository.findById(table.id);
+  }
+
+  async update(id, data) {
+    const table = await tablesRepository.findById(id);
+    if (!table) throw new NotFoundError("Table");
+
+    if (data.number && data.number !== table.number) {
+      const existing = await tablesRepository.findByNumber(data.number);
+      if (existing) throw new ConflictError(`Table ${data.number} already exists`);
+    }
+
+    const updated = await tablesRepository.update(id, {
+      ...(data.number && { number: data.number }),
+      ...(data.capacity && { capacity: data.capacity }),
+      ...(data.area && { area: data.area }),
+    });
+    await cache.del(CACHE_KEY);
+    return updated;
+  }
+
+  async delete(id) {
+    const table = await tablesRepository.findById(id);
+    if (!table) throw new NotFoundError("Table");
+    if (table.status === "OCCUPIED") throw new ConflictError("Cannot delete an occupied table");
+    await tablesRepository.delete(id);
+    await cache.del(CACHE_KEY);
+  }
+
+  async updateStatus(id, status) {
+    const table = await tablesRepository.findById(id);
+    if (!table) throw new NotFoundError("Table");
+    await tablesRepository.updateStatus(id, status);
+    await cache.del(CACHE_KEY);
+
+    // Emit real-time table status update
+    const io = getSocketInstance();
+    if (io) {
+      io.to("admin").emit("table:status", { tableId: id, tableNumber: table.number, status });
+    }
+    return { id, status };
+  }
+
+  async regenerateQr(id) {
+    const table = await tablesRepository.findById(id);
+    if (!table) throw new NotFoundError("Table");
+
+    const qrData = await this._generateQrData(table);
+    await tablesRepository.updateQr(table.id, qrData.dataUrl, qrData.qrCodeId);
+    await cache.del(CACHE_KEY);
+    logger.info(`QR regenerated for Table ${table.number}`);
+    return { id, qrCode: qrData.dataUrl, qrCodeId: qrData.qrCodeId };
+  }
+
+  async linkQr(tableId, qrCodeId) {
+    const table = await tablesRepository.findById(tableId);
+    if (!table) throw new NotFoundError("Table");
+    await tablesRepository.linkQr(tableId, qrCodeId);
+    await cache.del(CACHE_KEY);
+    return { tableId, qrCodeId };
+  }
+
+  async validateQr(qrCodeId) {
+    const table = await tablesRepository.findByQrCodeId(qrCodeId);
+    if (!table) throw new NotFoundError("QR Code is invalid or table not found");
+    return table;
+  }
+
+  async getQrPdf(id) {
+    const table = await tablesRepository.findById(id);
+    if (!table) throw new NotFoundError("Table");
+    if (!table.qrCode) {
+      const qrData = await this._generateQrData(table);
+      await tablesRepository.updateQr(id, qrData.dataUrl, qrData.qrCodeId);
+      return { table: { ...table }, qrCode: qrData.dataUrl };
+    }
+    return { table, qrCode: table.qrCode };
+  }
+
+  async _generateQrData(table) {
+    const qrCodeId = `QR-TBL-${table.number}-${Date.now()}`;
+    const menuUrl = `${process.env.FRONTEND_URL}/menu?table=${table.number}&qr=${qrCodeId}`;
+    const dataUrl = await QRCode.toDataURL(menuUrl, { width: 400, margin: 2 });
+    return { dataUrl, qrCodeId };
+  }
+}
+
+module.exports = new TablesService();
