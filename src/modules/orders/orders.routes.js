@@ -1,0 +1,20 @@
+"use strict";
+
+const router = require("express").Router();
+const ordersController = require("./orders.controller");
+const { authenticate, authorize } = require("../../middlewares/auth");
+const { validate } = require("../../middlewares/validate");
+const { auditLog } = require("../../middlewares/auditLog");
+const { createOrderSchema, updateOrderStatusSchema } = require("../../validators/order.validator");
+
+router.use(authenticate);
+
+router.get("/live", authorize("ORDERS", "VIEW"), ordersController.getLiveOrders.bind(ordersController));
+router.get("/", authorize("ORDERS", "VIEW"), ordersController.getAll.bind(ordersController));
+router.get("/:id", authorize("ORDERS", "VIEW"), ordersController.getById.bind(ordersController));
+router.get("/:id/timeline", authorize("ORDERS", "VIEW"), ordersController.getTimeline.bind(ordersController));
+router.post("/", authorize("ORDERS", "CREATE"), validate(createOrderSchema), auditLog("CREATE", "ORDERS"), ordersController.create.bind(ordersController));
+router.patch("/:id/status", authorize("ORDERS", "EDIT"), validate(updateOrderStatusSchema), ordersController.updateStatus.bind(ordersController));
+router.delete("/:id", authorize("ORDERS", "EDIT"), auditLog("UPDATE", "ORDERS"), ordersController.cancel.bind(ordersController));
+
+module.exports = router;

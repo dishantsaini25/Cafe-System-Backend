@@ -1,0 +1,55 @@
+{
+  "name": "cafe-system-backend",
+  "version": "1.0.0",
+  "description": "Cafe Management System Backend - Enterprise Grade",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "nodemon server.js",
+    "start": "node server.js",
+    "prisma:generate": "node_modules\\.bin\\prisma generate",
+    "prisma:migrate": "node_modules\\.bin\\prisma migrate dev",
+    "prisma:push": "node_modules\\.bin\\prisma db push",
+    "prisma:studio": "node_modules\\.bin\\prisma studio",
+    "prisma:seed": "node prisma/seed.js",
+    "lint": "eslint src/"
+  },
+  "keywords": ["cafe", "management", "nodejs", "express", "postgresql"],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@prisma/client": "5.22.0",
+    "bcryptjs": "^2.4.3",
+    "bullmq": "^5.51.1",
+    "cloudinary": "^2.6.1",
+    "compression": "^1.7.5",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dayjs": "^1.11.13",
+    "dotenv": "^16.5.0",
+    "express": "^4.21.2",
+    "express-async-errors": "^3.1.1",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "ioredis": "^5.4.1",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "multer": "^1.4.5-lts.1",
+    "nodemailer": "^6.10.1",
+    "pdfkit": "^0.15.2",
+    "qrcode": "^1.5.4",
+    "redis": "^4.7.0",
+    "socket.io": "^4.8.1",
+    "twilio": "^5.5.0",
+    "uuid": "^11.1.0",
+    "winston": "^3.17.0",
+    "zod": "^3.24.4"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9",
+    "prisma": "5.22.0"
+  }
+}
