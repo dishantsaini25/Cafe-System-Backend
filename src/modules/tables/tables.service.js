@@ -5,6 +5,7 @@ const tablesRepository = require("./tables.repository");
 const { NotFoundError, ConflictError } = require("../../utils/errors");
 const { cache } = require("../../config/redis");
 const { getSocketInstance } = require("../../sockets");
+const { notifyAll, notifyRoles } = require("../../helpers/notificationCreator");
 const logger = require("../../config/logger");
 
 const CACHE_KEY = "all_tables";
@@ -47,6 +48,15 @@ class TablesService {
 
     await cache.del(CACHE_KEY);
     logger.info(`Table ${data.number} created`);
+
+    // Notify admins
+    notifyRoles(["Super Admin", "Manager"], {
+      type:    "SYSTEM_ALERT",
+      title:   "New Table Added",
+      message: `Table ${data.number} (${data.area || "INDOOR"}, ${data.capacity} persons) has been added.`,
+      metadata: { tableId: table.id, number: data.number },
+    }).catch(() => {});
+
     return tablesRepository.findById(table.id);
   }
 
@@ -74,6 +84,14 @@ class TablesService {
     if (table.status === "OCCUPIED") throw new ConflictError("Cannot delete an occupied table");
     await tablesRepository.delete(id);
     await cache.del(CACHE_KEY);
+
+    // Notify admins
+    notifyRoles(["Super Admin", "Manager"], {
+      type:    "SYSTEM_ALERT",
+      title:   "Table Deleted",
+      message: `Table ${table.number} (${table.area}) has been deleted.`,
+      metadata: { tableId: id, number: table.number },
+    }).catch(() => {});
   }
 
   async updateStatus(id, status) {

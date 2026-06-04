@@ -281,12 +281,12 @@ model MenuItem {
 
 model Table {
   id             String      @id @default(uuid())
-  number         Int         @unique
+  number         Int
   capacity       Int
   area           TableArea   @default(INDOOR)
   status         TableStatus @default(FREE)
   qrCode         String?
-  qrCodeId       String?     @unique
+  qrCodeId       String?
   qrGeneratedAt  DateTime?
   isActive       Boolean     @default(true)
   createdAt      DateTime    @default(now())
@@ -298,6 +298,7 @@ model Table {
 
   @@index([status])
   @@index([number])
+  @@index([isActive])
   @@map("tables")
 }
 

@@ -34,7 +34,11 @@ class TablesRepository {
   }
 
   async delete(id) {
-    return prisma.table.update({ where: { id }, data: { isActive: false } });
+    // Soft delete: mark inactive AND clear the qrCodeId so it can be reused
+    return prisma.table.update({
+      where: { id },
+      data: { isActive: false, status: "FREE", qrCodeId: null, qrCode: null },
+    });
   }
 
   async updateStatus(id, status) {
