@@ -1,12 +1,26 @@
 "use strict";
 
 const router = require("express").Router();
-const ordersController = require("./orders.controller");
+const ordersController       = require("./orders.controller");
+const ordersPublicController = require("./orders.public.controller");
 const { authenticate, authorize } = require("../../middlewares/auth");
 const { validate } = require("../../middlewares/validate");
 const { auditLog } = require("../../middlewares/auditLog");
 const { createOrderSchema, updateOrderStatusSchema } = require("../../validators/order.validator");
+const { createPublicOrderSchema } = require("../../validators/order.public.validator");
 
+// ── PUBLIC routes (no auth — QR customer) ────────────────────────────────────
+router.post(
+  "/public",
+  validate(createPublicOrderSchema),
+  ordersPublicController.createPublicOrder.bind(ordersPublicController)
+);
+router.get(
+  "/public/:orderNumber/status",
+  ordersPublicController.getPublicOrderStatus.bind(ordersPublicController)
+);
+
+// ── Protected routes ──────────────────────────────────────────────────────────
 router.use(authenticate);
 
 router.get("/live", authorize("ORDERS", "VIEW"), ordersController.getLiveOrders.bind(ordersController));

@@ -146,6 +146,8 @@ class TablesService {
 
   async _generateQrData(table) {
     const qrCodeId = `QR-TBL-${table.number}-${Date.now()}`;
+    // URL that customers land on when they scan the QR code:
+    //   /menu?table=<tableNumber>&qr=<qrCodeId>
     const menuUrl = `${process.env.FRONTEND_URL}/menu?table=${table.number}&qr=${qrCodeId}`;
     const dataUrl = await QRCode.toDataURL(menuUrl, { width: 400, margin: 2 });
     return { dataUrl, qrCodeId };
