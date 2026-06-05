@@ -7,25 +7,23 @@ const { successResponse, paginatedResponse } = require("../../utils/response");
 class NotificationsController {
   async getAll(req, res) {
     const result = await notificationsService.getAll(
-      req.user.userId,
-      req.user.isSystem,
-      req.query
+      req.user.userId, req.user.isSystem, req.query
     );
     return paginatedResponse(res, result.notifications, result.pagination, "Notifications retrieved");
   }
 
   async getRecent(req, res) {
-    const data = await notificationsService.getRecent(req.user.userId);
+    const data = await notificationsService.getRecent(req.user.userId, req.user.isSystem);
     return successResponse(res, data, "Recent notifications retrieved");
   }
 
   async markRead(req, res) {
-    await notificationsService.markRead(req.params.id, req.user.userId);
+    await notificationsService.markRead(req.params.id, req.user.userId, req.user.isSystem);
     return successResponse(res, null, "Marked as read");
   }
 
   async markAllRead(req, res) {
-    await notificationsService.markAllRead(req.user.userId);
+    await notificationsService.markAllRead(req.user.userId, req.user.isSystem);
     return successResponse(res, null, "All notifications marked as read");
   }
 
@@ -35,7 +33,9 @@ class NotificationsController {
   }
 
   async getSystemAlerts(req, res) {
-    const result = await notificationsService.getSystemAlerts(req.query);
+    const result = await notificationsService.getSystemAlerts(
+      req.user.userId, req.user.isSystem, req.query
+    );
     return paginatedResponse(res, result.alerts, result.pagination, "System alerts retrieved");
   }
 

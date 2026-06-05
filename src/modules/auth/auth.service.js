@@ -7,6 +7,7 @@ const { generateTokenPair, verifyRefreshToken } = require("../../config/jwt");
 const { generateSecureToken, sanitizeUser, buildTimelineEntry } = require("../../utils/helpers");
 const { AuthError, NotFoundError, AppError } = require("../../utils/errors");
 const { sendPasswordResetEmail, sendWelcomeEmail } = require("../../helpers/mailer");
+const { notifyAll, notifyRoles, notifyUser, logActivity } = require("../../helpers/notificationCreator");
 const { prisma } = require("../../config/database");
 const logger = require("../../config/logger");
 
@@ -23,6 +24,11 @@ class AuthService {
     if (!user) {
       // Timing-safe: don't reveal if email exists
       await bcrypt.compare(password, "$2a$12$dummy.hash.to.prevent.timing.attacks.xxxxx");
+      // Log failed attempt
+      logActivity(null, "LOGIN_FAILED",
+        `Failed login attempt for email: ${email} from ${ipAddress}`,
+        ipAddress
+      ).catch(() => {});
       throw new AuthError("Invalid email or password", "INVALID_CREDENTIALS");
     }
 
@@ -58,6 +64,18 @@ class AuthService {
         await authRepository.updateLoginAttempts(user.id, attempts, lockUntil);
         await authRepository.updateStatus(user.id, "LOCKED");
         logger.warn(`Account locked: ${email} after ${attempts} failed attempts from ${ipAddress}`);
+
+        // Notify the user + admins about lockout
+        notifyUser(user.id, {
+          type: "ACCOUNT_LOCKED", title: "Account Locked",
+          message: `Your account was locked after ${attempts} failed login attempts. Try again in ${LOCK_TIME_MINUTES} minutes.`,
+          metadata: { ipAddress },
+        }).catch(() => {});
+        notifyRoles(["Super Admin", "Manager"], {
+          type: "ACCOUNT_LOCKED", title: "Account Locked — Security Alert",
+          message: `${user.name} (${user.role.name}) account locked after ${attempts} failed attempts from ${ipAddress}`,
+          metadata: { userId: user.id, email: user.email, ipAddress },
+        }).catch(() => {});
         throw new AuthError(
           `Too many failed attempts. Account locked for ${LOCK_TIME_MINUTES} minutes.`,
           "ACCOUNT_LOCKED"
@@ -77,6 +95,20 @@ class AuthService {
 
     // Reset login attempts on success
     await authRepository.resetLoginAttempts(user.id);
+
+    // ── Activity log + Notification ──────────────────────────────────────────
+    logActivity(user.id, "LOGIN",
+      `${user.name} (${user.role.name}) logged in`,
+      ipAddress
+    ).catch(() => {});
+
+    // Notify admins/managers about any login (for security audit)
+    notifyRoles(["Super Admin", "Manager"], {
+      type:    "SYSTEM_ALERT",
+      title:   "Staff Login",
+      message: `${user.name} (${user.role.name}) logged in from ${ipAddress}`,
+      metadata: { userId: user.id, email: user.email, role: user.role.name, ipAddress },
+    }).catch(() => {});
 
     // Build token payload
     const permissions = {};
@@ -178,7 +210,28 @@ class AuthService {
   async logout(refreshToken) {
     if (!refreshToken) return;
     const hashed = crypto.createHash("sha256").update(refreshToken).digest("hex");
+    const stored = await authRepository.findRefreshToken(hashed);
     await authRepository.revokeRefreshToken(hashed);
+
+    // Log logout activity
+    if (stored?.userId) {
+      const user = await prisma.user.findUnique({
+        where: { id: stored.userId },
+        include: { role: { select: { name: true } } },
+      });
+      if (user) {
+        logActivity(user.id, "LOGOUT",
+          `${user.name} (${user.role.name}) logged out`,
+          null
+        ).catch(() => {});
+        notifyRoles(["Super Admin", "Manager"], {
+          type:    "SYSTEM_ALERT",
+          title:   "Staff Logout",
+          message: `${user.name} (${user.role.name}) logged out`,
+          metadata: { userId: user.id, role: user.role.name },
+        }).catch(() => {});
+      }
+    }
   }
 
   /**

@@ -5,13 +5,26 @@
   "main": "server.js",
   "type": "commonjs",
   "scripts": {
-    "dev": "nodemon server.js",
-    "start": "node server.js",
-    "prisma:generate": "node_modules\\.bin\\prisma generate",
-    "prisma:migrate": "node_modules\\.bin\\prisma migrate dev",
-    "prisma:push": "node_modules\\.bin\\prisma db push",
-    "prisma:studio": "node_modules\\.bin\\prisma studio",
-    "prisma:seed": "node prisma/seed.js",
+    "dev":                  "nodemon server.js",
+    "start":                "node server.js",
+    "deploy":               "node scripts/deploy.js && node server.js",
+
+    "prisma:generate":      "node_modules\\.bin\\prisma generate",
+    "prisma:migrate:dev":   "node_modules\\.bin\\prisma migrate dev",
+    "prisma:migrate:deploy":"node_modules\\.bin\\prisma migrate deploy",
+    "prisma:migrate:reset": "node_modules\\.bin\\prisma migrate reset",
+    "prisma:migrate:status":"node_modules\\.bin\\prisma migrate status",
+    "prisma:push":          "node_modules\\.bin\\prisma db push",
+    "prisma:studio":        "node_modules\\.bin\\prisma studio",
+    "prisma:seed":          "node prisma/seed.js",
+    "prisma:validate":      "node_modules\\.bin\\prisma validate",
+
+    "db:setup":             "npm run prisma:generate && npm run prisma:migrate:deploy && npm run prisma:seed",
+    "db:reset":             "npm run prisma:migrate:reset && npm run prisma:seed",
+
+    "build":                "npm run prisma:generate",
+    "postinstall":          "npm run prisma:generate",
+
     "lint": "eslint src/"
   },
   "keywords": ["cafe", "management", "nodejs", "express", "postgresql"],

@@ -3,43 +3,44 @@
 const menuRepository = require("./menu.repository");
 const { uploadImage, deleteImage } = require("../../config/cloudinary");
 const { NotFoundError, ConflictError } = require("../../utils/errors");
-const { cache } = require("../../config/redis");
+const { cache }  = require("../../config/redis");
+const { notifyRoles } = require("../../helpers/notificationCreator");
 const logger = require("../../config/logger");
-const fs = require("fs");
+const fs     = require("fs");
 
 const MENU_CACHE_KEY = "public_menu";
-const CACHE_TTL = 120; // 2 min
+const CACHE_TTL      = 120;
 
 class MenuService {
-  // ── CATEGORIES ──────────────────────────────────────
+  // ── CATEGORIES ──────────────────────────────────────────────────────────────
 
   async getAllCategories() {
-    const categories = await menuRepository.findAllCategories();
-    return categories.map((c) => ({
-      ...c,
-      itemCount: c._count?.menuItems || 0,
-      _count: undefined,
-    }));
+    const cats = await menuRepository.findAllCategories();
+    return cats.map((c) => ({ ...c, itemCount: c._count?.menuItems || 0, _count: undefined }));
   }
 
   async createCategory(data) {
     const existing = await menuRepository.findCategoryByName(data.name);
     if (existing && existing.isActive) throw new ConflictError(`Category "${data.name}" already exists`);
-
     const category = await menuRepository.createCategory(data);
     await cache.del(MENU_CACHE_KEY);
+
+    notifyRoles(["Super Admin", "Manager"], {
+      type: "SYSTEM_ALERT", title: "Menu Category Added",
+      message: `Category "${data.name}" has been added to the menu.`,
+      metadata: { categoryId: category.id, name: data.name },
+    }).catch(() => {});
+
     return category;
   }
 
   async updateCategory(id, data) {
     const category = await menuRepository.findCategoryById(id);
     if (!category) throw new NotFoundError("Category");
-
     if (data.name && data.name !== category.name) {
       const existing = await menuRepository.findCategoryByName(data.name);
       if (existing) throw new ConflictError(`Category "${data.name}" already exists`);
     }
-
     const updated = await menuRepository.updateCategory(id, data);
     await cache.del(MENU_CACHE_KEY);
     return updated;
@@ -50,23 +51,26 @@ class MenuService {
     if (!category) throw new NotFoundError("Category");
     await menuRepository.deleteCategoryById(id);
     await cache.del(MENU_CACHE_KEY);
+
+    notifyRoles(["Super Admin", "Manager"], {
+      type: "SYSTEM_ALERT", title: "Menu Category Removed",
+      message: `Category "${category.name}" has been removed from the menu.`,
+      metadata: { categoryId: id, name: category.name },
+    }).catch(() => {});
   }
 
-  // ── MENU ITEMS ──────────────────────────────────────
+  // ── MENU ITEMS ───────────────────────────────────────────────────────────────
 
   async getAllItems(query) {
-    const page = Math.max(1, parseInt(query.page) || 1);
+    const page  = Math.max(1, parseInt(query.page)  || 1);
     const limit = Math.min(50, parseInt(query.limit) || 10);
-    const skip = (page - 1) * limit;
-
+    const skip  = (page - 1) * limit;
     const { items, total } = await menuRepository.findAllItems({
-      skip,
-      take: limit,
-      categoryId: query.categoryId || null,
-      search: query.search || null,
+      skip, take: limit,
+      categoryId:  query.categoryId || null,
+      search:      query.search     || null,
       isAvailable: query.available === "true" ? true : query.available === "false" ? false : undefined,
     });
-
     return { items, pagination: { page, limit, total } };
   }
 
@@ -77,35 +81,39 @@ class MenuService {
   }
 
   async createItem(data, file) {
-    // Verify category
     const category = await menuRepository.findCategoryById(data.categoryId);
     if (!category || !category.isActive) throw new NotFoundError("Category");
 
-    let imageUrl = null;
-    let imagePublicId = null;
-
+    let imageUrl = null, imagePublicId = null;
     if (file) {
-      const result = await uploadImage(file.path, { folder: "cafe-system/menu" });
-      imageUrl = result.url;
-      imagePublicId = result.publicId;
-      fs.unlink(file.path, () => {});
+      try {
+        const r = await uploadImage(file.path, { folder: "cafe-system/menu" });
+        imageUrl = r.url; imagePublicId = r.publicId;
+      } catch (imgErr) {
+        logger.warn(`Image upload skipped (Cloudinary not configured): ${imgErr.message}`);
+      } finally {
+        fs.unlink(file.path, () => {});
+      }
     }
 
     const item = await menuRepository.createItem({
-      name: data.name,
-      categoryId: data.categoryId,
-      price: data.price,
-      description: data.description || null,
-      imageUrl,
-      imagePublicId,
-      isAvailable: data.isAvailable ?? true,
-      tags: data.tags || [],
-      variants: data.variants || null,
-      addons: data.addons || null,
-      sortOrder: data.sortOrder || 0,
+      name: data.name, categoryId: data.categoryId,
+      price: parseFloat(data.price),
+      description: data.description || null, imageUrl, imagePublicId,
+      isAvailable: data.isAvailable === false ? false : true,
+      tags: Array.isArray(data.tags) ? data.tags : [],
+      variants: data.variants || null, addons: data.addons || null,
+      sortOrder: parseInt(data.sortOrder) || 0,
     });
 
     await cache.del(MENU_CACHE_KEY);
+
+    notifyRoles(["Super Admin", "Manager"], {
+      type: "SYSTEM_ALERT", title: "Menu Item Added",
+      message: `"${data.name}" (${category.name}) added to the menu at ₹${data.price}.`,
+      metadata: { itemId: item.id, name: data.name, category: category.name, price: data.price },
+    }).catch(() => {});
+
     logger.info(`Menu item created: ${data.name}`);
     return item;
   }
@@ -113,38 +121,35 @@ class MenuService {
   async updateItem(id, data, file) {
     const item = await menuRepository.findItemById(id);
     if (!item) throw new NotFoundError("Menu item");
-
     if (data.categoryId) {
-      const category = await menuRepository.findCategoryById(data.categoryId);
-      if (!category || !category.isActive) throw new NotFoundError("Category");
+      const cat = await menuRepository.findCategoryById(data.categoryId);
+      if (!cat || !cat.isActive) throw new NotFoundError("Category");
     }
 
-    let imageUrl = item.imageUrl;
-    let imagePublicId = item.imagePublicId;
-
+    let imageUrl = item.imageUrl, imagePublicId = item.imagePublicId;
     if (file) {
-      // Delete old image
-      if (item.imagePublicId) {
-        await deleteImage(item.imagePublicId).catch(() => {});
+      try {
+        if (item.imagePublicId) await deleteImage(item.imagePublicId).catch(() => {});
+        const r = await uploadImage(file.path, { folder: "cafe-system/menu" });
+        imageUrl = r.url; imagePublicId = r.publicId;
+      } catch (imgErr) {
+        logger.warn(`Image upload skipped: ${imgErr.message}`);
+      } finally {
+        fs.unlink(file.path, () => {});
       }
-      const result = await uploadImage(file.path, { folder: "cafe-system/menu" });
-      imageUrl = result.url;
-      imagePublicId = result.publicId;
-      fs.unlink(file.path, () => {});
     }
 
     const updated = await menuRepository.updateItem(id, {
-      ...(data.name && { name: data.name }),
-      ...(data.categoryId && { categoryId: data.categoryId }),
-      ...(data.price !== undefined && { price: data.price }),
-      ...(data.description !== undefined && { description: data.description }),
-      ...(data.tags && { tags: data.tags }),
-      ...(data.variants !== undefined && { variants: data.variants }),
-      ...(data.addons !== undefined && { addons: data.addons }),
-      ...(data.sortOrder !== undefined && { sortOrder: data.sortOrder }),
-      ...(data.isAvailable !== undefined && { isAvailable: data.isAvailable }),
-      imageUrl,
-      imagePublicId,
+      ...(data.name       !== undefined && { name: data.name }),
+      ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
+      ...(data.price      !== undefined && { price: data.price }),
+      ...(data.description!== undefined && { description: data.description }),
+      ...(data.isAvailable!== undefined && { isAvailable: data.isAvailable }),
+      ...(data.tags       !== undefined && { tags: data.tags }),
+      ...(data.variants   !== undefined && { variants: data.variants }),
+      ...(data.addons     !== undefined && { addons: data.addons }),
+      ...(data.sortOrder  !== undefined && { sortOrder: data.sortOrder }),
+      imageUrl, imagePublicId,
     });
 
     await cache.del(MENU_CACHE_KEY);
@@ -154,21 +159,32 @@ class MenuService {
   async deleteItem(id) {
     const item = await menuRepository.findItemById(id);
     if (!item) throw new NotFoundError("Menu item");
-
-    // Delete image from Cloudinary
-    if (item.imagePublicId) {
-      await deleteImage(item.imagePublicId).catch(() => {});
-    }
-
+    if (item.imagePublicId) await deleteImage(item.imagePublicId).catch(() => {});
     await menuRepository.softDeleteItem(id);
     await cache.del(MENU_CACHE_KEY);
+
+    notifyRoles(["Super Admin", "Manager"], {
+      type: "SYSTEM_ALERT", title: "Menu Item Removed",
+      message: `"${item.name}" has been removed from the menu.`,
+      metadata: { itemId: id, name: item.name },
+    }).catch(() => {});
   }
 
   async toggleAvailability(id) {
-    const item = await menuRepository.findItemById(id);
+    const item    = await menuRepository.findItemById(id);
     if (!item) throw new NotFoundError("Menu item");
     const updated = await menuRepository.toggleAvailability(id, !item.isAvailable);
     await cache.del(MENU_CACHE_KEY);
+
+    if (!updated.isAvailable) {
+      // Notify when item goes unavailable (kitchen needs to know)
+      notifyRoles(["Super Admin", "Manager", "Kitchen Staff"], {
+        type: "SYSTEM_ALERT", title: "Menu Item Unavailable",
+        message: `"${item.name}" has been marked as unavailable.`,
+        metadata: { itemId: id, name: item.name },
+      }).catch(() => {});
+    }
+
     return { id, isAvailable: updated.isAvailable };
   }
 

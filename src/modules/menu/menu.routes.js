@@ -23,8 +23,25 @@ router.delete("/categories/:id", authorize("MENU", "DELETE"), auditLog("DELETE",
 // Menu Items
 router.get("/items", authorize("MENU", "VIEW"), menuController.getItems.bind(menuController));
 router.get("/items/:id", authorize("MENU", "VIEW"), menuController.getItemById.bind(menuController));
-router.post("/items", authorize("MENU", "CREATE"), uploadImage.single("image"), validate(createMenuItemSchema), auditLog("CREATE", "MENU"), menuController.createItem.bind(menuController));
-router.put("/items/:id", authorize("MENU", "EDIT"), uploadImage.single("image"), validate(updateMenuItemSchema), auditLog("UPDATE", "MENU"), menuController.updateItem.bind(menuController));
+
+// POST /items — multer parses multipart FIRST, then Zod validates the parsed body
+router.post("/items",
+  authorize("MENU", "CREATE"),
+  uploadImage.single("image"),
+  validate(createMenuItemSchema),
+  auditLog("CREATE", "MENU"),
+  menuController.createItem.bind(menuController)
+);
+
+// PUT /items/:id — same order
+router.put("/items/:id",
+  authorize("MENU", "EDIT"),
+  uploadImage.single("image"),
+  validate(updateMenuItemSchema),
+  auditLog("UPDATE", "MENU"),
+  menuController.updateItem.bind(menuController)
+);
+
 router.delete("/items/:id", authorize("MENU", "DELETE"), auditLog("DELETE", "MENU"), menuController.deleteItem.bind(menuController));
 router.patch("/items/:id/toggle", authorize("MENU", "EDIT"), menuController.toggleAvailability.bind(menuController));
 

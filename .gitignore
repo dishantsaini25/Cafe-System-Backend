@@ -7,4 +7,4 @@ uploads/images/*
 src/logs/*.log
 dist/
 .DS_Store
-prisma/migrations/
+# NOTE: prisma/migrations/ must NOT be gitignored — needed for production deploys
