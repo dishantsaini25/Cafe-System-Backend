@@ -52,7 +52,7 @@ function globalErrorHandler(err, req, res, next) {
 
   // Multer errors
   if (err.code === "LIMIT_FILE_SIZE") {
-    return errorResponse(res, "File too large (max 2MB)", 400, "FILE_TOO_LARGE");
+    return errorResponse(res, "File too large (max 10MB)", 400, "FILE_TOO_LARGE");
   }
 
   // Zod validation errors
