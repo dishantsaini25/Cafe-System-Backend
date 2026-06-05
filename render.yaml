@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: cafe-system-backend
+    env: node
+    buildCommand: npm install && npm run build
+    startCommand: node scripts/deploy.js && node server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: PORT
+        value: 10000
