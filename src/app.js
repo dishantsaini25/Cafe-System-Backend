@@ -16,6 +16,11 @@ const logger = require("./config/logger");
 
 const app = express();
 
+// ── Trust Render/Vercel/any reverse proxy (MUST be before rate limiter) ───────
+// Without this, express-rate-limit throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR
+// and crashes the server on Render/Railway/Heroku deployments.
+app.set("trust proxy", 1);
+
 // ==========================================
 // SECURITY MIDDLEWARE
 // ==========================================

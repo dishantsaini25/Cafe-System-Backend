@@ -11,6 +11,25 @@ cloudinary.config({
   secure:     true,
 });
 
+// ── Validate Cloudinary config at startup ─────────────────────────────────────
+// Render env vars must be set correctly — log a clear warning if missing/wrong
+const _cn = process.env.CLOUDINARY_CLOUD_NAME;
+const _ak = process.env.CLOUDINARY_API_KEY;
+const _as = process.env.CLOUDINARY_API_SECRET;
+
+if (!_cn || !_ak || !_as) {
+  logger.error(
+    "Cloudinary env vars missing! Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET in Render environment."
+  );
+} else if (_cn.toLowerCase() === "cafe") {
+  logger.error(
+    `CLOUDINARY_CLOUD_NAME is set to "${_cn}" which looks wrong. ` +
+    `Go to Cloudinary Dashboard → top-left cloud name → copy the exact value and update CLOUDINARY_CLOUD_NAME in Render env.`
+  );
+} else {
+  logger.info(`Cloudinary configured: cloud="${_cn}"`);
+}
+
 /**
  * Upload to Cloudinary.
  * Accepts either:
