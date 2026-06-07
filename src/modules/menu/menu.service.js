@@ -84,15 +84,31 @@ class MenuService {
     const category = await menuRepository.findCategoryById(data.categoryId);
     if (!category || !category.isActive) throw new NotFoundError("Category");
 
+    // ── Cloudinary config check ───────────────────────────────────────────────
+    const cloudinaryConfigured =
+      process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_CLOUD_NAME !== "your_cloud_name" &&
+      process.env.CLOUDINARY_API_KEY    &&
+      process.env.CLOUDINARY_API_KEY    !== "your_api_key";
+
     let imageUrl = null, imagePublicId = null;
     if (file) {
-      try {
-        const r = await uploadImage(file.path, { folder: "cafe-system/menu" });
-        imageUrl = r.url; imagePublicId = r.publicId;
-      } catch (imgErr) {
-        logger.warn(`Image upload skipped (Cloudinary not configured): ${imgErr.message}`);
-      } finally {
-        fs.unlink(file.path, () => {});
+      if (!cloudinaryConfigured) {
+        logger.warn("Image upload skipped — Cloudinary credentials not set in .env");
+        // Don't fail the whole request — just skip image
+      } else {
+        try {
+          const source = file.buffer ? file : file.path;
+          const r = await uploadImage(source, { folder: "cafe-system/menu" });
+          imageUrl      = r.url;
+          imagePublicId = r.publicId;
+          logger.info(`Image uploaded: ${imageUrl}`);
+        } catch (imgErr) {
+          logger.warn(`Image upload failed: ${imgErr.message}`);
+          // Don't fail the item creation — save without image
+        } finally {
+          if (file.path) fs.unlink(file.path, () => {});
+        }
       }
     }
 
@@ -128,14 +144,26 @@ class MenuService {
 
     let imageUrl = item.imageUrl, imagePublicId = item.imagePublicId;
     if (file) {
-      try {
-        if (item.imagePublicId) await deleteImage(item.imagePublicId).catch(() => {});
-        const r = await uploadImage(file.path, { folder: "cafe-system/menu" });
-        imageUrl = r.url; imagePublicId = r.publicId;
-      } catch (imgErr) {
-        logger.warn(`Image upload skipped: ${imgErr.message}`);
-      } finally {
-        fs.unlink(file.path, () => {});
+      const cloudinaryConfigured =
+        process.env.CLOUDINARY_CLOUD_NAME &&
+        process.env.CLOUDINARY_CLOUD_NAME !== "your_cloud_name" &&
+        process.env.CLOUDINARY_API_KEY    &&
+        process.env.CLOUDINARY_API_KEY    !== "your_api_key";
+
+      if (!cloudinaryConfigured) {
+        logger.warn("Image upload skipped — Cloudinary credentials not set in .env");
+      } else {
+        try {
+          if (item.imagePublicId) await deleteImage(item.imagePublicId).catch(() => {});
+          const source = file.buffer ? file : file.path;
+          const r = await uploadImage(source, { folder: "cafe-system/menu" });
+          imageUrl      = r.url;
+          imagePublicId = r.publicId;
+        } catch (imgErr) {
+          logger.warn(`Image upload failed: ${imgErr.message}`);
+        } finally {
+          if (file.path) fs.unlink(file.path, () => {});
+        }
       }
     }
 

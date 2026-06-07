@@ -1,19 +1,11 @@
 "use strict";
 
 const multer = require("multer");
-const path = require("path");
 const { AppError } = require("../utils/errors");
 
-// Disk storage for temp files
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, "uploads/temp");
-  },
-  filename: (req, file, cb) => {
-    const unique = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(null, `${unique}${path.extname(file.originalname)}`);
-  },
-});
+// ── Memory storage — works on ALL platforms including Vercel/Railway/Render ──
+// File goes into req.file.buffer (no disk write needed)
+const storage = multer.memoryStorage();
 
 // File filter: images only
 const imageFilter = (req, file, cb) => {
@@ -21,7 +13,10 @@ const imageFilter = (req, file, cb) => {
   if (allowed.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new AppError("Only JPEG, PNG and WebP images are allowed", 400, "INVALID_FILE_TYPE"), false);
+    cb(
+      new AppError("Only JPEG, PNG and WebP images are allowed", 400, "INVALID_FILE_TYPE"),
+      false
+    );
   }
 };
 

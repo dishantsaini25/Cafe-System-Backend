@@ -24,6 +24,12 @@ class InvoicesService {
         include: {
           bill: {
             include: {
+              // ← include orderItems so invoice preview has line items
+              order: {
+                include: {
+                  orderItems: true,
+                },
+              },
               table: { select: { number: true } },
               processedBy: { select: { name: true } },
             },

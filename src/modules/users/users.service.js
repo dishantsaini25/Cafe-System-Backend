@@ -165,8 +165,9 @@ class UsersService {
       const oldId = user.avatar.split("/").slice(-2).join("/").replace(/\.[^/.]+$/, "");
       await deleteImage(oldId).catch(() => {});
     }
-    const { url } = await uploadImage(file.path, { folder: "cafe-system/avatars" });
-    fs.unlink(file.path, () => {});
+    const source = file.buffer ? file : file.path;
+    const { url } = await uploadImage(source, { folder: "cafe-system/avatars" });
+    if (file.path) fs.unlink(file.path, () => {});
     await usersRepository.updateAvatar(userId, url);
     return { avatarUrl: url };
   }

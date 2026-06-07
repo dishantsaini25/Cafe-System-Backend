@@ -197,6 +197,30 @@ class OrdersService {
     }
 
     if (newStatus === "CANCELLED") {
+      // ── Free the table if no other active orders exist ────────────────────
+      const { prisma } = require("../../config/database");
+      const activeOrders = await prisma.order.count({
+        where: {
+          tableId:  order.tableId,
+          status:   { notIn: ["SERVED", "CLOSED", "CANCELLED"] },
+          id:       { not: id },
+          deletedAt: null,
+        },
+      });
+
+      if (activeOrders === 0) {
+        await tablesRepository.updateStatus(order.tableId, "FREE");
+        await cache.del("all_tables");
+        if (io) {
+          io.of("/admin").to("admin").emit("table:status", {
+            tableId:     order.tableId,
+            tableNumber: tableNum,
+            status:      "FREE",
+          });
+        }
+        logger.info(`Table ${tableNum} freed after order ${orderNum} was cancelled`);
+      }
+
       notifyRoles(["Super Admin", "Manager", "Kitchen Staff"], {
         type: "SYSTEM_ALERT", title: `Order Cancelled — Table ${tableNum}`,
         message: `Order ${orderNum} for Table ${tableNum} has been cancelled.`,
