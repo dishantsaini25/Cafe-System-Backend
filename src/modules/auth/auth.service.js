@@ -65,7 +65,6 @@ class AuthService {
         await authRepository.updateStatus(user.id, "LOCKED");
         logger.warn(`Account locked: ${email} after ${attempts} failed attempts from ${ipAddress}`);
 
-        // Notify the user + admins about lockout
         notifyUser(user.id, {
           type: "ACCOUNT_LOCKED", title: "Account Locked",
           message: `Your account was locked after ${attempts} failed login attempts. Try again in ${LOCK_TIME_MINUTES} minutes.`,
@@ -93,24 +92,7 @@ class AuthService {
       throw new AuthError("Account is inactive. Contact administrator.", "ACCOUNT_INACTIVE");
     }
 
-    // Reset login attempts on success
-    await authRepository.resetLoginAttempts(user.id);
-
-    // ── Activity log + Notification ──────────────────────────────────────────
-    logActivity(user.id, "LOGIN",
-      `${user.name} (${user.role.name}) logged in`,
-      ipAddress
-    ).catch(() => {});
-
-    // Notify admins/managers about any login (for security audit)
-    notifyRoles(["Super Admin", "Manager"], {
-      type:    "SYSTEM_ALERT",
-      title:   "Staff Login",
-      message: `${user.name} (${user.role.name}) logged in from ${ipAddress}`,
-      metadata: { userId: user.id, email: user.email, role: user.role.name, ipAddress },
-    }).catch(() => {});
-
-    // Build token payload
+    // Build token payload first (CPU only, no I/O)
     const permissions = {};
     for (const rp of user.role.rolePermissions) {
       const { module, action } = rp.permission;
@@ -119,24 +101,37 @@ class AuthService {
     }
 
     const tokenPayload = {
-      userId: user.id,
-      email: user.email,
-      roleId: user.roleId,
+      userId:   user.id,
+      email:    user.email,
+      roleId:   user.roleId,
       roleName: user.role.name,
       isSystem: user.role.isSystem,
     };
 
     const { accessToken, refreshToken } = generateTokenPair(tokenPayload);
-
-    // Store hashed refresh token
     const hashedRefresh = crypto.createHash("sha256").update(refreshToken).digest("hex");
-    await authRepository.saveRefreshToken({
-      userId: user.id,
-      token: hashedRefresh,
-      ipAddress,
-      userAgent,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    });
+
+    // Run DB writes in parallel — don't wait sequentially
+    await Promise.all([
+      authRepository.resetLoginAttempts(user.id),
+      authRepository.saveRefreshToken({
+        userId:    user.id,
+        token:     hashedRefresh,
+        ipAddress,
+        userAgent,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      }),
+    ]);
+
+    // Fire-and-forget logs after response is ready
+    logActivity(user.id, "LOGIN",
+      `${user.name} (${user.role.name}) logged in`, ipAddress
+    ).catch(() => {});
+    notifyRoles(["Super Admin", "Manager"], {
+      type: "SYSTEM_ALERT", title: "Staff Login",
+      message: `${user.name} (${user.role.name}) logged in from ${ipAddress}`,
+      metadata: { userId: user.id, email: user.email, role: user.role.name, ipAddress },
+    }).catch(() => {});
 
     logger.info(`User logged in: ${email} from ${ipAddress}`);
 

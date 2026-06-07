@@ -6,7 +6,6 @@ const { NotFoundError, ConflictError } = require("../../utils/errors");
 const { cache }  = require("../../config/redis");
 const { notifyRoles } = require("../../helpers/notificationCreator");
 const logger = require("../../config/logger");
-const fs     = require("fs");
 
 const MENU_CACHE_KEY = "public_menu";
 const CACHE_TTL      = 120;
@@ -87,12 +86,19 @@ class MenuService {
     let imageUrl = null, imagePublicId = null;
     if (file) {
       try {
-        const r = await uploadImage(file.path, { folder: "cafe-system/menu" });
+        // file.buffer — multer memoryStorage (production)
+        // file.path   — multer diskStorage (local dev fallback)
+        const source = file.buffer || file.path;
+        const r = await uploadImage(source, { folder: "cafe-system/menu" });
         imageUrl = r.url; imagePublicId = r.publicId;
       } catch (imgErr) {
-        logger.warn(`Image upload skipped (Cloudinary not configured): ${imgErr.message}`);
+        logger.warn(`Image upload skipped (Cloudinary error): ${imgErr.message}`);
       } finally {
-        fs.unlink(file.path, () => {});
+        // cleanup temp file only if disk storage was used
+        if (file.path) {
+          const fs = require("fs");
+          fs.unlink(file.path, () => {});
+        }
       }
     }
 
@@ -130,12 +136,16 @@ class MenuService {
     if (file) {
       try {
         if (item.imagePublicId) await deleteImage(item.imagePublicId).catch(() => {});
-        const r = await uploadImage(file.path, { folder: "cafe-system/menu" });
+        const source = file.buffer || file.path;
+        const r = await uploadImage(source, { folder: "cafe-system/menu" });
         imageUrl = r.url; imagePublicId = r.publicId;
       } catch (imgErr) {
         logger.warn(`Image upload skipped: ${imgErr.message}`);
       } finally {
-        fs.unlink(file.path, () => {});
+        if (file.path) {
+          const fs = require("fs");
+          fs.unlink(file.path, () => {});
+        }
       }
     }
 
