@@ -37,11 +37,24 @@ app.use(helmet({
 }));
 
 // CORS
+const allowedOrigins = [
+  // Production frontend
+  "https://cafe-system-frontend.vercel.app",
+  // Support any custom FRONTEND_URL set in Render env vars
+  process.env.FRONTEND_URL,
+  // Local development
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "http://127.0.0.1:3000",
+].filter(Boolean); // remove undefined if FRONTEND_URL not set
+
 app.use(cors({
-  origin: [
-    process.env.FRONTEND_URL || "http://localhost:3000",
-    "http://localhost:3001", "https://cafe-system-frontend.vercel.app"
-  ],
+  origin: (origin, callback) => {
+    // Allow requests with no origin (mobile apps, curl, Postman)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    callback(new Error(`CORS: origin ${origin} not allowed`));
+  },
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
