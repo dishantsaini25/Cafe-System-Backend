@@ -1,15 +1,5 @@
 "use strict";
 
-/**
- * orders.public.service.js
- * Business logic for customer-facing (QR) order placement.
- *
- * Key differences from the admin orders service:
- *  - Validates the qrCodeId against the table record before accepting the order.
- *  - Uses a system/guest userId resolved from the DB (no JWT user context).
- *  - Emits the same Socket.io events so kitchen & admin panels update in real time.
- */
-
 const { prisma }           = require("../../config/database");
 const tablesRepository     = require("../tables/tables.repository");
 const menuRepository       = require("../menu/menu.repository");
@@ -19,20 +9,18 @@ const { NotFoundError, AppError } = require("../../utils/errors");
 const { getSocketInstance }       = require("../../sockets");
 const { cache }                   = require("../../config/redis");
 const { notifyRoles }             = require("../../helpers/notificationCreator");
+const { sendWhatsApp }            = require("../../helpers/smsService");
 const logger                      = require("../../config/logger");
 
+const FRONTEND_URL = process.env.FRONTEND_URL || "https://cafe-system-frontend.vercel.app";
+
 class OrdersPublicService {
-  /**
-   * Resolve a "system" user id for orders placed via QR (no logged-in user).
-   * Uses the first Super Admin found, falling back to any active user.
-   * Cached for 5 min so we don't hit the DB on every order.
-   */
+
   async _getSystemUserId() {
     const cacheKey = "system_user_id";
     const cached   = await cache.get(cacheKey);
     if (cached) return cached;
 
-    // Prefer a user with role name "Super Admin"
     const admin = await prisma.user.findFirst({
       where: { status: "ACTIVE", deletedAt: null, role: { name: "Super Admin" } },
       select: { id: true },
@@ -40,92 +28,103 @@ class OrdersPublicService {
 
     const userId = admin?.id;
     if (!userId) {
-      throw new AppError(
-        "System is not configured yet. Please contact the café staff.",
-        503,
-        "SYSTEM_NOT_READY"
-      );
+      throw new AppError("System is not configured yet. Please contact the café staff.", 503, "SYSTEM_NOT_READY");
     }
 
-    await cache.set(cacheKey, userId, 300); // cache 5 min
+    await cache.set(cacheKey, userId, 300);
     return userId;
   }
 
   /**
+   * Send WhatsApp order confirmation with tracking link
+   */
+  async _sendWhatsAppConfirmation({ phone, customerName, orderNumber, tableNumber, total, estimatedTime, itemSummary }) {
+    if (!phone) return;
+
+    const trackingUrl = `${FRONTEND_URL}/track/${orderNumber}`;
+    const message = [
+      `🐱 *Beanstalk Cat Café, Jaipur*`,
+      ``,
+      `Hi *${customerName}*! Your order is confirmed ✅`,
+      ``,
+      `📋 *Order #${orderNumber}*`,
+      `🪑 Table ${tableNumber}`,
+      `🍽 ${itemSummary}`,
+      `💰 Total: ₹${total}`,
+      `⏱ Est. time: ~${estimatedTime} min`,
+      ``,
+      `📍 *Track your order live:*`,
+      `${trackingUrl}`,
+      ``,
+      `Thank you for visiting! 🐾`,
+    ].join("\n");
+
+    await sendWhatsApp(phone, message).catch(err => {
+      logger.warn(`[WhatsApp] Failed to send confirmation: ${err.message}`);
+    });
+  }
+
+  /**
+   * Send WhatsApp order ready notification
+   */
+  async _sendWhatsAppReady({ phone, customerName, orderNumber, tableNumber }) {
+    if (!phone) return;
+
+    const message = [
+      `🐱 *Beanstalk Cat Café*`,
+      ``,
+      `Hey *${customerName}*! 🎉`,
+      `Your order *#${orderNumber}* is ready!`,
+      ``,
+      `It's being brought to *Table ${tableNumber}* right now.`,
+      `Enjoy your meal! 😺`,
+    ].join("\n");
+
+    await sendWhatsApp(phone, message).catch(err => {
+      logger.warn(`[WhatsApp] Failed to send ready notification: ${err.message}`);
+    });
+  }
+
+  /**
    * createPublicOrder
-   * @param {object} data - { tableId, qrCodeId, customerName, notes, items }
+   * @param {object} data - { tableId, qrCodeId, customerName, customerPhone, memberCount, notes, items }
    */
   async createPublicOrder(data) {
-    const { tableId, qrCodeId, customerName, notes, items } = data;
+    const { tableId, qrCodeId, customerName, customerPhone, memberCount, notes, items } = data;
 
-    /* ── 1. Validate QR code against table ─────────────────────────────── */
+    /* 1. Validate QR */
     const table = await tablesRepository.findByQrCodeId(qrCodeId);
+    if (!table)            throw new NotFoundError("Invalid QR code. Please scan the correct QR on your table.");
+    if (table.id !== tableId) throw new AppError("QR code does not match the provided table.", 400, "QR_TABLE_MISMATCH");
+    if (!table.isActive)   throw new AppError("This table is currently not in service.", 400, "TABLE_INACTIVE");
 
-    if (!table) {
-      throw new NotFoundError("Invalid QR code. Please scan the correct QR on your table.");
-    }
-
-    if (table.id !== tableId) {
-      throw new AppError(
-        "QR code does not match the provided table. Please rescan.",
-        400,
-        "QR_TABLE_MISMATCH"
-      );
-    }
-
-    if (!table.isActive) {
-      throw new AppError(
-        "This table is currently not in service.",
-        400,
-        "TABLE_INACTIVE"
-      );
-    }
-
-    /* ── 2. Resolve system user ─────────────────────────────────────────── */
+    /* 2. System user */
     const systemUserId = await this._getSystemUserId();
 
-    /* ── 3. Validate menu items & compute totals ────────────────────────── */
+    /* 3. Validate items & totals */
     const itemData = [];
     let subtotal   = 0;
 
     for (const item of items) {
       const menuItem = await menuRepository.findItemById(item.menuItemId);
-
-      if (!menuItem) {
-        throw new NotFoundError(`Item not found. Please refresh the menu.`);
-      }
-      if (!menuItem.isAvailable) {
-        throw new AppError(
-          `"${menuItem.name}" is currently unavailable. Please remove it from your cart.`,
-          400,
-          "ITEM_UNAVAILABLE"
-        );
-      }
+      if (!menuItem)           throw new NotFoundError("Item not found. Please refresh the menu.");
+      if (!menuItem.isAvailable) throw new AppError(`"${menuItem.name}" is currently unavailable.`, 400, "ITEM_UNAVAILABLE");
 
       const itemSub = parseFloat(menuItem.price) * item.quantity;
       subtotal     += itemSub;
-
-      itemData.push({
-        menuItemId: item.menuItemId,
-        itemName:   menuItem.name,
-        itemPrice:  menuItem.price,
-        quantity:   item.quantity,
-        notes:      item.notes || null,
-        subtotal:   itemSub,
-      });
+      itemData.push({ menuItemId:item.menuItemId, itemName:menuItem.name, itemPrice:menuItem.price, quantity:item.quantity, notes:item.notes||null, subtotal:itemSub });
     }
 
-    /* ── 4. Fetch GST setting ───────────────────────────────────────────── */
-    const gstSetting = await prisma.settings.findUnique({
-      where: { key: "cafe.billing" },
-    });
-    const gstPct = gstSetting?.value?.gstPercentage ?? 5;
-    const tax    = parseFloat(((subtotal * gstPct) / 100).toFixed(2));
-    const total  = parseFloat((subtotal + tax).toFixed(2));
+    /* 4. GST */
+    const gstSetting = await prisma.settings.findUnique({ where: { key:"cafe.billing" } });
+    const gstPct     = gstSetting?.value?.gstPercentage ?? 5;
+    const tax        = parseFloat(((subtotal * gstPct) / 100).toFixed(2));
+    const total      = parseFloat((subtotal + tax).toFixed(2));
 
-    /* ── 5. Create order ────────────────────────────────────────────────── */
-    const orderNumber = generateOrderNumber();
-    const timeline    = [buildTimelineEntry("PENDING", systemUserId, "Order placed via QR")];
+    /* 5. Create order — store phone + memberCount in customerName field extended */
+    const orderNumber    = generateOrderNumber();
+    const timeline       = [buildTimelineEntry("PENDING", systemUserId, "Order placed via QR")];
+    const estimatedTime  = Math.max(10, itemData.length * 4);
 
     const order = await ordersRepository.create(
       {
@@ -133,82 +132,171 @@ class OrdersPublicService {
         tableId:      table.id,
         userId:       systemUserId,
         customerName: customerName || null,
-        notes:        notes        || null,
-        subtotal,
-        tax,
-        total,
-        status:   "PENDING",
+        notes:        [
+          notes || "",
+          `Phone: ${customerPhone || "—"}`,
+          `Members: ${memberCount || 1}`,
+        ].filter(Boolean).join(" | "),
+        subtotal, tax, total,
+        status: "PENDING",
         timeline,
       },
       itemData
     );
 
-    /* ── 6. Mark table OCCUPIED ─────────────────────────────────────────── */
+    /* 6. Table OCCUPIED */
     await tablesRepository.updateStatus(table.id, "OCCUPIED");
     await cache.del("all_tables");
 
-    /* ── 7. Real-time Socket.io events ──────────────────────────────────── */
+    /* 7. Socket.io events */
     const io = getSocketInstance();
     if (io) {
       io.of("/admin").to("admin").emit("order:new", order);
-      io.of("/admin").to("admin").emit("dashboard:update", { type: "new_order" });
-      io.of("/admin").to("admin").emit("table:status", {
-        tableId:     table.id,
-        tableNumber: table.number,
-        status:      "OCCUPIED",
-      });
-      io.of("/admin").to("kitchen").emit("kitchen:beep", {
-        orderId:     order.id,
-        tableNumber: table.number,
-      });
-      io.of("/kitchen").to("kitchen").emit("kitchen:beep", {
-        orderId:     order.id,
-        tableNumber: table.number,
-      });
+      io.of("/admin").to("admin").emit("dashboard:update", { type:"new_order" });
+      io.of("/admin").to("admin").emit("table:status", { tableId:table.id, tableNumber:table.number, status:"OCCUPIED" });
+      io.of("/admin").to("kitchen").emit("kitchen:beep", { orderId:order.id, tableNumber:table.number });
+      io.of("/kitchen").to("kitchen").emit("kitchen:beep", { orderId:order.id, tableNumber:table.number });
     }
 
-    /* ── 8. Push notifications to staff ─────────────────────────────────── */
-    const itemSummary = itemData
-      .map((i) => `${i.quantity}x ${i.itemName}`)
-      .join(", ");
-
+    /* 8. Staff notifications */
+    const itemSummary = itemData.map(i => `${i.quantity}x ${i.itemName}`).join(", ");
     notifyRoles(["Super Admin", "Manager", "Kitchen Staff"], {
       type:    "ORDER_NEW",
       title:   `New Order — Table ${table.number}`,
-      message: `Order ${orderNumber} placed for Table ${table.number}: ${itemSummary}. Total: ₹${total}`,
-      metadata: { orderId: order.id, orderNumber, tableNumber: table.number, total },
+      message: `Order ${orderNumber} by ${customerName || "Guest"} (${memberCount||1} members) for Table ${table.number}: ${itemSummary}. Total: ₹${total}`,
+      metadata: { orderId:order.id, orderNumber, tableNumber:table.number, total, customerName, customerPhone },
     }).catch(() => {});
 
-    logger.info(`[PUBLIC] Order created: ${orderNumber} for Table ${table.number}`);
+    /* 9. WhatsApp confirmation to customer (fire-and-forget) */
+    this._sendWhatsAppConfirmation({
+      phone:         customerPhone,
+      customerName:  customerName || "Guest",
+      orderNumber,
+      tableNumber:   table.number,
+      total,
+      estimatedTime,
+      itemSummary,
+    }).catch(() => {});
 
-    /* ── 9. Return minimal response to customer ──────────────────────────── */
+    logger.info(`[PUBLIC] Order created: ${orderNumber} for Table ${table.number} by ${customerName}`);
+
     return {
-      orderId:      order.id,
-      orderNumber:  order.orderNumber,
-      tableNumber:  table.number,
-      status:       order.status,
-      subtotal:     order.subtotal,
-      tax:          order.tax,
-      total:        order.total,
-      itemCount:    itemData.length,
-      estimatedTime: itemData.length * 4, // rough estimate: 4 min per item type
+      orderId:       order.id,
+      orderNumber:   order.orderNumber,
+      tableNumber:   table.number,
+      customerName:  customerName || "Guest",
+      customerPhone: customerPhone || null,
+      status:        order.status,
+      subtotal:      order.subtotal,
+      tax:           order.tax,
+      total:         order.total,
+      itemCount:     itemData.length,
+      estimatedTime,
+      trackingUrl:   `${FRONTEND_URL}/track/${orderNumber}`,
     };
   }
 
   /**
-   * getPublicOrderStatus — customer polls without auth
+   * getPublicOrderStatus — full detail for tracking page
    */
   async getPublicOrderStatus(orderNumber) {
-    const order = await ordersRepository.findByOrderNumber(orderNumber);
+    const order = await prisma.order.findUnique({
+      where: { orderNumber },
+      include: {
+        table:      { select: { id:true, number:true, area:true } },
+        orderItems: {
+          include: { menuItem: { select: { id:true, name:true, imageUrl:true } } },
+        },
+      },
+    });
+
     if (!order) throw new NotFoundError("Order not found.");
 
+    /* Parse phone + memberCount from notes field */
+    let customerPhone = null;
+    let memberCount   = 1;
+    const noteParts   = (order.notes || "").split(" | ");
+    for (const part of noteParts) {
+      if (part.startsWith("Phone: ")) customerPhone = part.replace("Phone: ", "").trim();
+      if (part.startsWith("Members: ")) memberCount = parseInt(part.replace("Members: ", "")) || 1;
+    }
+
+    const STATUS_STEPS = ["PENDING","CONFIRMED","IN_KITCHEN","READY","SERVED"];
+    const currentStep  = STATUS_STEPS.indexOf(order.status);
+
     return {
-      orderNumber:  order.orderNumber,
-      status:       order.status,
-      tableNumber:  order.table?.number,
-      updatedAt:    order.updatedAt,
+      orderNumber:   order.orderNumber,
+      status:        order.status,
+      tableNumber:   order.table?.number,
+      customerName:  order.customerName,
+      customerPhone,
+      memberCount,
+      subtotal:      order.subtotal,
+      tax:           order.tax,
+      total:         order.total,
+      createdAt:     order.createdAt,
+      updatedAt:     order.updatedAt,
+      items: order.orderItems.map(oi => ({
+        name:     oi.itemName || oi.menuItem?.name,
+        quantity: oi.quantity,
+        price:    oi.itemPrice,
+        subtotal: oi.subtotal,
+        image:    oi.menuItem?.imageUrl || null,
+        notes:    oi.notes,
+      })),
+      statusSteps: STATUS_STEPS.map((s, i) => ({
+        step:      s,
+        label:     STATUS_LABELS[s],
+        emoji:     STATUS_EMOJI[s],
+        done:      i <= currentStep,
+        current:   i === currentStep,
+      })),
     };
   }
+
+  /**
+   * Notify customer on order ready via WhatsApp
+   * Called from orders.service.js when status → READY
+   */
+  async notifyCustomerReady(orderNumber) {
+    try {
+      const order = await prisma.order.findUnique({ where: { orderNumber }, include: { table: true } });
+      if (!order) return;
+
+      const noteParts = (order.notes || "").split(" | ");
+      let phone = null;
+      for (const part of noteParts) {
+        if (part.startsWith("Phone: ")) phone = part.replace("Phone: ", "").trim();
+      }
+
+      await this._sendWhatsAppReady({
+        phone,
+        customerName:  order.customerName || "Guest",
+        orderNumber:   order.orderNumber,
+        tableNumber:   order.table?.number,
+      });
+    } catch (err) {
+      logger.warn(`[WhatsApp] notifyCustomerReady failed: ${err.message}`);
+    }
+  }
 }
+
+/* Status display helpers */
+const STATUS_LABELS = {
+  PENDING:    "Order Received",
+  CONFIRMED:  "Order Confirmed",
+  IN_KITCHEN: "Being Prepared",
+  READY:      "Ready to Serve",
+  SERVED:     "Served",
+  CANCELLED:  "Cancelled",
+};
+const STATUS_EMOJI = {
+  PENDING:    "📋",
+  CONFIRMED:  "✅",
+  IN_KITCHEN: "👨‍🍳",
+  READY:      "🔔",
+  SERVED:     "😺",
+  CANCELLED:  "❌",
+};
 
 module.exports = new OrdersPublicService();

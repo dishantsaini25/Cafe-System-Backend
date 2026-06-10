@@ -4,15 +4,20 @@ const { z } = require("zod");
 
 /**
  * Validator for customer QR-based order placement.
- * tableId  — the UUID of the table (from QR validation response)
- * qrCodeId — the unique QR identifier (from the URL param ?qr=...)
- * items    — at least one item with menuItemId + quantity
+ * tableId      — the UUID of the table (from QR validation response)
+ * qrCodeId     — the unique QR identifier (from the URL param ?qr=...)
+ * customerName — guest name for billing
+ * customerPhone— guest mobile number for WhatsApp tracking
+ * memberCount  — number of members at the table
+ * items        — at least one item with menuItemId + quantity
  */
 const createPublicOrderSchema = z.object({
-  tableId:      z.string().uuid("Invalid table ID"),
-  qrCodeId:     z.string().min(1, "QR code ID is required"),
-  customerName: z.string().max(100).optional().nullable(),
-  notes:        z.string().max(500).optional().nullable(),
+  tableId:       z.string().uuid("Invalid table ID"),
+  qrCodeId:      z.string().min(1, "QR code ID is required"),
+  customerName:  z.string().min(1, "Name is required").max(100),
+  customerPhone: z.string().regex(/^\+?[0-9]{10,15}$/, "Enter a valid mobile number"),
+  memberCount:   z.number().int().min(1).max(20).default(1),
+  notes:         z.string().max(500).optional().nullable(),
   items: z
     .array(
       z.object({
