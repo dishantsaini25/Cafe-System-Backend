@@ -86,8 +86,31 @@ class BillingService {
     // Notification job
     addNotificationJob({ type: "INVOICE_GENERATED", billId: bill.id }).catch(() => {});
 
+    // Auto-print Bill/Invoice if setting is enabled
+    this.autoPrintBill(bill).catch((err) =>
+      logger.error("Auto Bill print failed:", err.message)
+    );
+
     logger.info(`Bill created: ${bill.billNumber}`);
     return bill;
+  }
+
+  async autoPrintBill(bill) {
+    try {
+      const printService = require("../print/print.service");
+      const settings = await printService.getPrinterSettings();
+      if (settings && settings.autoPrintBill) {
+        await printService.addJob({
+          type: "BILL",
+          referenceId: bill.billNumber,
+          referenceType: "BILL",
+          copies: settings.defaultCopies || 1,
+          billId: bill.id,
+        });
+      }
+    } catch (err) {
+      logger.error("autoPrintBill error:", err.message);
+    }
   }
 }
 

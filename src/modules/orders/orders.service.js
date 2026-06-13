@@ -114,8 +114,31 @@ class OrdersService {
       metadata: { orderId: order.id, orderNumber, tableNumber: table.number, total },
     }).catch(() => {});
 
+    // Auto-print KOT if setting is enabled
+    this.autoPrintKOT(order).catch((err) =>
+      logger.error("Auto KOT print failed:", err.message)
+    );
+
     logger.info(`Order created: ${orderNumber} for Table ${table.number}`);
     return order;
+  }
+
+  async autoPrintKOT(order) {
+    try {
+      const printService = require("../print/print.service");
+      const settings = await printService.getPrinterSettings();
+      if (settings && settings.autoPrintKOT) {
+        await printService.addJob({
+          type: "KOT",
+          referenceId: order.orderNumber,
+          referenceType: "KOT",
+          copies: settings.defaultCopies || 1,
+          orderId: order.id,
+        });
+      }
+    } catch (err) {
+      logger.error("autoPrintKOT error:", err.message);
+    }
   }
 
   async updateStatus(id, newStatus, userId, note) {
