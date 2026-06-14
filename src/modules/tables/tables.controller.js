@@ -41,6 +41,16 @@ class TablesController {
     const table = await tablesService.validateQr(req.params.qrCodeId);
     return successResponse(res, table, "QR code valid");
   }
+
+  async checkIn(req, res) {
+    const result = await tablesService.checkIn(req.body.qrCodeId, req.body.tableId);
+    return successResponse(res, result, "Checked in successfully", 201);
+  }
+
+  async checkOut(req, res) {
+    const result = await tablesService.checkOut(req.params.id);
+    return successResponse(res, result, "Table cleared");
+  }
   async downloadQrPdf(req, res) {
     const { table, qrCode } = await tablesService.getQrPdf(req.params.id);
 

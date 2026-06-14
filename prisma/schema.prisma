@@ -288,6 +288,8 @@ model Table {
   qrCode         String?
   qrCodeId       String?
   qrGeneratedAt  DateTime?
+  sessionId      String?     // active guest session — set on check-in, cleared on check-out
+  sessionAt      DateTime?   // when the session started
   isActive       Boolean     @default(true)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
@@ -299,6 +301,7 @@ model Table {
   @@index([status])
   @@index([number])
   @@index([isActive])
+  @@index([sessionId])
   @@map("tables")
 }
 

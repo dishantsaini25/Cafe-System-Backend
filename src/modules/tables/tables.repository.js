@@ -52,6 +52,29 @@ class TablesRepository {
     });
   }
 
+  /* ── Session management ── */
+
+  /** Set sessionId + mark OCCUPIED on guest check-in */
+  async checkIn(id, sessionId) {
+    return prisma.table.update({
+      where: { id },
+      data:  { sessionId, sessionAt: new Date(), status: "OCCUPIED" },
+    });
+  }
+
+  /** Clear sessionId + mark FREE on guest check-out / admin clear */
+  async checkOut(id) {
+    return prisma.table.update({
+      where: { id },
+      data:  { sessionId: null, sessionAt: null, status: "FREE" },
+    });
+  }
+
+  /** Find by sessionId (for order placement validation) */
+  async findBySessionId(sessionId) {
+    return prisma.table.findFirst({ where: { sessionId, isActive: true } });
+  }
+
   async linkQr(tableId, qrCodeId) {
     // Make sure no other table has this QR
     await prisma.table.updateMany({

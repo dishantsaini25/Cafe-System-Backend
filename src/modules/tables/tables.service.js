@@ -2,7 +2,7 @@
 
 const QRCode = require("qrcode");
 const tablesRepository = require("./tables.repository");
-const { NotFoundError, ConflictError } = require("../../utils/errors");
+const { NotFoundError, ConflictError, AppError } = require("../../utils/errors");
 const { cache } = require("../../config/redis");
 const { getSocketInstance } = require("../../sockets");
 const { notifyAll, notifyRoles } = require("../../helpers/notificationCreator");
@@ -130,7 +130,86 @@ class TablesService {
   async validateQr(qrCodeId) {
     const table = await tablesRepository.findByQrCodeId(qrCodeId);
     if (!table) throw new NotFoundError("QR Code is invalid or table not found");
-    return table;
+    // Return session info so frontend can check occupancy
+    return {
+      id:         table.id,
+      number:     table.number,
+      capacity:   table.capacity,
+      area:       table.area,
+      status:     table.status,
+      qrCodeId:   table.qrCodeId,
+      isOccupied: table.status === "OCCUPIED",
+      hasSession: !!table.sessionId,
+    };
+  }
+
+  /**
+   * Guest check-in: validate QR → check occupancy → generate sessionId
+   * Called when customer submits the guest info form.
+   */
+  async checkIn(qrCodeId, tableId) {
+    const table = await tablesRepository.findByQrCodeId(qrCodeId);
+    if (!table)              throw new NotFoundError("Invalid QR code.");
+    if (table.id !== tableId) throw new AppError("QR/table mismatch.", 400, "QR_TABLE_MISMATCH");
+    if (!table.isActive)     throw new AppError("Table is not in service.", 400, "TABLE_INACTIVE");
+
+    // If already OCCUPIED with an active session — block new check-in
+    if (table.status === "OCCUPIED" && table.sessionId) {
+      throw new AppError(
+        "This table is currently occupied by another guest. Please ask a staff member for assistance.",
+        409,
+        "TABLE_OCCUPIED"
+      );
+    }
+
+    // Generate cryptographically random sessionId
+    const { randomBytes } = require("crypto");
+    const sessionId = randomBytes(24).toString("hex"); // 48-char hex
+
+    await tablesRepository.checkIn(table.id, sessionId);
+    await cache.del(CACHE_KEY);
+
+    // Real-time update to admin
+    const io = getSocketInstance();
+    if (io) {
+      io.of("/admin").to("admin").emit("table:status", {
+        tableId: table.id, tableNumber: table.number, status: "OCCUPIED",
+      });
+    }
+
+    logger.info(`[CheckIn] Table ${table.number} checked in, session=${sessionId.slice(0,8)}…`);
+    return { sessionId, tableId: table.id, tableNumber: table.number };
+  }
+
+  /**
+   * Admin check-out / clear table: reset session + mark FREE
+   */
+  async checkOut(id) {
+    const table = await tablesRepository.findById(id);
+    if (!table) throw new NotFoundError("Table");
+
+    await tablesRepository.checkOut(id);
+    await cache.del(CACHE_KEY);
+
+    const io = getSocketInstance();
+    if (io) {
+      io.of("/admin").to("admin").emit("table:status", {
+        tableId: id, tableNumber: table.number, status: "FREE",
+      });
+    }
+
+    logger.info(`[CheckOut] Table ${table.number} cleared by admin`);
+    return { id, tableNumber: table.number, status: "FREE" };
+  }
+
+  /**
+   * Validate sessionId — used by order placement to prevent spoofing
+   */
+  async validateSession(tableId, sessionId) {
+    const table = await tablesRepository.findById(tableId);
+    if (!table)                       throw new NotFoundError("Table not found.");
+    if (table.sessionId !== sessionId) throw new AppError("Invalid session. Please rescan QR.", 403, "INVALID_SESSION");
+    return true;
   }
 
   async getQrPdf(id) {

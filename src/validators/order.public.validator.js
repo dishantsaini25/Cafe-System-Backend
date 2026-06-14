@@ -14,6 +14,7 @@ const { z } = require("zod");
 const createPublicOrderSchema = z.object({
   tableId:       z.string().uuid("Invalid table ID"),
   qrCodeId:      z.string().min(1, "QR code ID is required"),
+  sessionId:     z.string().min(1, "Session ID is required"),
   customerName:  z.string().min(1, "Name is required").max(100),
   customerPhone: z.string().regex(/^\+?[0-9]{10,15}$/, "Enter a valid mobile number"),
   memberCount:   z.number().int().min(1).max(20).default(1),

@@ -90,13 +90,22 @@ class OrdersPublicService {
    * @param {object} data - { tableId, qrCodeId, customerName, customerPhone, memberCount, notes, items }
    */
   async createPublicOrder(data) {
-    const { tableId, qrCodeId, customerName, customerPhone, memberCount, notes, items } = data;
+    const { tableId, qrCodeId, sessionId, customerName, customerPhone, memberCount, notes, items } = data;
 
     /* 1. Validate QR */
     const table = await tablesRepository.findByQrCodeId(qrCodeId);
-    if (!table)            throw new NotFoundError("Invalid QR code. Please scan the correct QR on your table.");
+    if (!table)               throw new NotFoundError("Invalid QR code. Please scan the correct QR on your table.");
     if (table.id !== tableId) throw new AppError("QR code does not match the provided table.", 400, "QR_TABLE_MISMATCH");
-    if (!table.isActive)   throw new AppError("This table is currently not in service.", 400, "TABLE_INACTIVE");
+    if (!table.isActive)      throw new AppError("This table is currently not in service.", 400, "TABLE_INACTIVE");
+
+    /* 2. Validate sessionId — prevents external spoofing */
+    if (!sessionId || table.sessionId !== sessionId) {
+      throw new AppError(
+        "Your session has expired or is invalid. Please rescan the QR code.",
+        403,
+        "INVALID_SESSION"
+      );
+    }
 
     /* 2. System user */
     const systemUserId = await this._getSystemUserId();
