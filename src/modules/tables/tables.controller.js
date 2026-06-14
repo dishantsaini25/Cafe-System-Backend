@@ -43,8 +43,9 @@ class TablesController {
   }
 
   async checkIn(req, res) {
-    const result = await tablesService.checkIn(req.body.qrCodeId, req.body.tableId);
-    return successResponse(res, result, "Checked in successfully", 201);
+    const { qrCodeId, tableId, existingSessionId } = req.body;
+    const result = await tablesService.checkIn(qrCodeId, tableId, existingSessionId || null);
+    return successResponse(res, result, result.reconnected ? "Session reconnected" : "Checked in successfully", 201);
   }
 
   async checkOut(req, res) {

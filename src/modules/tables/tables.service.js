@@ -144,16 +144,29 @@ class TablesService {
   }
 
   /**
-   * Guest check-in: validate QR → check occupancy → generate sessionId
-   * Called when customer submits the guest info form.
+   * Smart check-in:
+   * 1. If customer sends their existing sessionId AND it matches DB → reconnect (return same sessionId)
+   * 2. If table is FREE → new session
+   * 3. If table is OCCUPIED by someone else → 409
    */
-  async checkIn(qrCodeId, tableId) {
+  async checkIn(qrCodeId, tableId, existingSessionId = null) {
     const table = await tablesRepository.findByQrCodeId(qrCodeId);
-    if (!table)              throw new NotFoundError("Invalid QR code.");
+    if (!table)               throw new NotFoundError("Invalid QR code.");
     if (table.id !== tableId) throw new AppError("QR/table mismatch.", 400, "QR_TABLE_MISMATCH");
-    if (!table.isActive)     throw new AppError("Table is not in service.", 400, "TABLE_INACTIVE");
+    if (!table.isActive)      throw new AppError("Table is not in service.", 400, "TABLE_INACTIVE");
 
-    // If already OCCUPIED with an active session — block new check-in
+    // Case 1: Customer already has a valid session for THIS table → reconnect
+    if (existingSessionId && table.sessionId === existingSessionId) {
+      logger.info(`[CheckIn] Table ${table.number} reconnect, session=${existingSessionId.slice(0,8)}…`);
+      return {
+        sessionId:   existingSessionId,
+        tableId:     table.id,
+        tableNumber: table.number,
+        reconnected: true,
+      };
+    }
+
+    // Case 2: Table occupied by a DIFFERENT session → block
     if (table.status === "OCCUPIED" && table.sessionId) {
       throw new AppError(
         "This table is currently occupied by another guest. Please ask a staff member for assistance.",
@@ -162,14 +175,13 @@ class TablesService {
       );
     }
 
-    // Generate cryptographically random sessionId
+    // Case 3: Table is free → create new session
     const { randomBytes } = require("crypto");
-    const sessionId = randomBytes(24).toString("hex"); // 48-char hex
+    const sessionId = randomBytes(24).toString("hex");
 
     await tablesRepository.checkIn(table.id, sessionId);
     await cache.del(CACHE_KEY);
 
-    // Real-time update to admin
     const io = getSocketInstance();
     if (io) {
       io.of("/admin").to("admin").emit("table:status", {
@@ -177,8 +189,8 @@ class TablesService {
       });
     }
 
-    logger.info(`[CheckIn] Table ${table.number} checked in, session=${sessionId.slice(0,8)}…`);
-    return { sessionId, tableId: table.id, tableNumber: table.number };
+    logger.info(`[CheckIn] Table ${table.number} new session=${sessionId.slice(0,8)}…`);
+    return { sessionId, tableId: table.id, tableNumber: table.number, reconnected: false };
   }
 
   /**
@@ -195,6 +207,11 @@ class TablesService {
     if (io) {
       io.of("/admin").to("admin").emit("table:status", {
         tableId: id, tableNumber: table.number, status: "FREE",
+      });
+      // Notify customer devices on this table that session is cleared
+      io.to(`table:${table.number}`).emit("table:cleared", {
+        tableNumber: table.number,
+        message: "Table has been cleared. Please rescan QR to order again.",
       });
     }
 
