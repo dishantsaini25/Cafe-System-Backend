@@ -50,6 +50,26 @@ class OrdersRepository {
     return prisma.order.findUnique({ where: { orderNumber } });
   }
 
+  /**
+   * Find orders by customer phone number stored in notes field.
+   * Phone is stored as "Phone: +91XXXXXXXXXX" in the notes column.
+   */
+  async findByPhone(phone, limit = 20) {
+    return prisma.order.findMany({
+      where: {
+        deletedAt: null,
+        notes: { contains: `Phone: ${phone}`, mode: "insensitive" },
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      include: {
+        table:      { select: { id: true, number: true, area: true } },
+        orderItems: { select: { itemName: true, quantity: true, itemPrice: true, subtotal: true } },
+        bill:       { select: { id: true, billNumber: true, total: true, paymentMode: true, paidAt: true } },
+      },
+    });
+  }
+
   async create(data, items) {
     return prisma.order.create({
       data: {

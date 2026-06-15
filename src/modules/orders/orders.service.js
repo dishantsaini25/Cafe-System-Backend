@@ -244,6 +244,15 @@ class OrdersService {
     if (!order) throw new NotFoundError("Order");
     return order.timeline || [];
   }
+
+  /** Find order history by customer phone number */
+  async getByPhone(phone) {
+    if (!phone) throw new AppError("Phone number is required", 400, "PHONE_REQUIRED");
+    // Normalize: strip +91 prefix for search flexibility
+    const normalized = phone.replace(/^\+91/, "").replace(/\D/g, "");
+    const withPrefix = `+91${normalized}`;
+    return ordersRepository.findByPhone(withPrefix);
+  }
 }
 
 module.exports = new OrdersService();

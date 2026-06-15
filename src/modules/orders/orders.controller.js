@@ -33,6 +33,10 @@ class OrdersController {
     const timeline = await ordersService.getTimeline(req.params.id);
     return successResponse(res, timeline, "Timeline retrieved");
   }
+  async getByPhone(req, res) {
+    const orders = await ordersService.getByPhone(req.params.phone);
+    return successResponse(res, orders, "Customer order history retrieved");
+  }
 }
 
 module.exports = new OrdersController();

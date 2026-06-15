@@ -24,6 +24,7 @@ router.get(
 router.use(authenticate);
 
 router.get("/live", authorize("ORDERS", "VIEW"), ordersController.getLiveOrders.bind(ordersController));
+router.get("/by-phone/:phone", authorize("ORDERS", "VIEW"), ordersController.getByPhone.bind(ordersController));
 router.get("/", authorize("ORDERS", "VIEW"), ordersController.getAll.bind(ordersController));
 router.get("/:id", authorize("ORDERS", "VIEW"), ordersController.getById.bind(ordersController));
 router.get("/:id/timeline", authorize("ORDERS", "VIEW"), ordersController.getTimeline.bind(ordersController));

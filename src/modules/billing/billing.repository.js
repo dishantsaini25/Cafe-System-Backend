@@ -50,8 +50,14 @@ class BillingRepository {
     return prisma.bill.create({
       data,
       include: {
-        order: { include: { orderItems: true } },
+        order: {
+          include: {
+            orderItems: true,
+            table: { select: { id: true, number: true } },
+          },
+        },
         table: { select: { id: true, number: true } },
+        processedBy: { select: { id: true, name: true } },
       },
     });
   }
