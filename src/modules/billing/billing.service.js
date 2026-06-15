@@ -77,12 +77,6 @@ class BillingService {
       isPaid:         true,
       paidAt:         new Date(),
       processedById:  userId,
-      // Store add-ons + customer info in printerConfig JSON for bill printing
-      printerConfig: addOnItems.length > 0 || customerPhone ? {
-        addOnItems:    addOnItems,
-        customerName:  order.customerName  || null,
-        customerPhone: customerPhone       || null,
-      } : undefined,
     });
 
     // Mark order as CLOSED
