@@ -10,6 +10,7 @@ const { getSocketInstance }       = require("../../sockets");
 const { cache }                   = require("../../config/redis");
 const { notifyRoles }             = require("../../helpers/notificationCreator");
 const { sendWhatsApp }            = require("../../helpers/smsService");
+const { sendOrderConfirmationEmail, sendOrderReadyEmail } = require("../../helpers/mailer");
 const logger                      = require("../../config/logger");
 
 const FRONTEND_URL = process.env.FRONTEND_URL || "https://cafe-system-frontend.vercel.app";
@@ -90,7 +91,7 @@ class OrdersPublicService {
    * @param {object} data - { tableId, qrCodeId, customerName, customerPhone, memberCount, notes, items }
    */
   async createPublicOrder(data) {
-    const { tableId, qrCodeId, sessionId, customerName, customerPhone, memberCount, notes, items } = data;
+    const { tableId, qrCodeId, sessionId, customerName, customerPhone, customerEmail, memberCount, notes, items } = data;
 
     /* 1. Validate QR */
     const table = await tablesRepository.findByQrCodeId(qrCodeId);
@@ -144,6 +145,7 @@ class OrdersPublicService {
         notes:        [
           notes || "",
           `Phone: ${customerPhone || "—"}`,
+          `Email: ${customerEmail || "—"}`,
           `Members: ${memberCount || 1}`,
         ].filter(Boolean).join(" | "),
         subtotal, tax, total,
@@ -187,6 +189,22 @@ class OrdersPublicService {
       itemSummary,
     }).catch(() => {});
 
+    /* 10. Email confirmation to customer (fire-and-forget) */
+    if (customerEmail) {
+      const menuUrl = `${FRONTEND_URL}/menu?table=${table.number}&qr=${qrCodeId}`;
+      sendOrderConfirmationEmail({
+        to:            customerEmail,
+        customerName:  customerName || "Guest",
+        orderNumber,
+        tableNumber:   table.number,
+        itemSummary,
+        total,
+        estimatedTime,
+        trackingUrl:   `${FRONTEND_URL}/track/${orderNumber}`,
+        menuUrl,
+      }).catch(err => logger.warn(`[Email] Order confirmation failed: ${err.message}`));
+    }
+
     logger.info(`[PUBLIC] Order created: ${orderNumber} for Table ${table.number} by ${customerName}`);
 
     return {
@@ -195,6 +213,7 @@ class OrdersPublicService {
       tableNumber:   table.number,
       customerName:  customerName || "Guest",
       customerPhone: customerPhone || null,
+      customerEmail: customerEmail || null,
       status:        order.status,
       subtotal:      order.subtotal,
       tax:           order.tax,
@@ -221,14 +240,18 @@ class OrdersPublicService {
 
     if (!order) throw new NotFoundError("Order not found.");
 
-    /* Parse phone + memberCount from notes field */
+    /* Parse phone + email + memberCount from notes field */
     let customerPhone = null;
+    let customerEmail = null;
     let memberCount   = 1;
     const noteParts   = (order.notes || "").split(" | ");
     for (const part of noteParts) {
-      if (part.startsWith("Phone: ")) customerPhone = part.replace("Phone: ", "").trim();
-      if (part.startsWith("Members: ")) memberCount = parseInt(part.replace("Members: ", "")) || 1;
+      if (part.startsWith("Phone: "))   customerPhone = part.replace("Phone: ", "").trim();
+      if (part.startsWith("Email: "))   customerEmail = part.replace("Email: ", "").trim();
+      if (part.startsWith("Members: ")) memberCount   = parseInt(part.replace("Members: ", "")) || 1;
     }
+    if (customerPhone === "—") customerPhone = null;
+    if (customerEmail === "—") customerEmail = null;
 
     const STATUS_STEPS = ["PENDING","CONFIRMED","IN_KITCHEN","READY","SERVED"];
     const currentStep  = STATUS_STEPS.indexOf(order.status);
@@ -239,6 +262,7 @@ class OrdersPublicService {
       tableNumber:   order.table?.number,
       customerName:  order.customerName,
       customerPhone,
+      customerEmail,
       memberCount,
       subtotal:      order.subtotal,
       tax:           order.tax,
@@ -274,19 +298,70 @@ class OrdersPublicService {
 
       const noteParts = (order.notes || "").split(" | ");
       let phone = null;
+      let email = null;
       for (const part of noteParts) {
         if (part.startsWith("Phone: ")) phone = part.replace("Phone: ", "").trim();
+        if (part.startsWith("Email: ")) email = part.replace("Email: ", "").trim();
       }
+      if (phone === "—") phone = null;
+      if (email === "—") email = null;
 
-      await this._sendWhatsAppReady({
-        phone,
-        customerName:  order.customerName || "Guest",
-        orderNumber:   order.orderNumber,
-        tableNumber:   order.table?.number,
-      });
+      const name       = order.customerName || "Guest";
+      const tableNum   = order.table?.number;
+
+      await this._sendWhatsAppReady({ phone, customerName: name, orderNumber, tableNumber: tableNum });
+
+      if (email) {
+        sendOrderReadyEmail({ to: email, customerName: name, orderNumber, tableNumber: tableNum })
+          .catch(err => logger.warn(`[Email] Ready notification failed: ${err.message}`));
+      }
     } catch (err) {
-      logger.warn(`[WhatsApp] notifyCustomerReady failed: ${err.message}`);
+      logger.warn(`[notifyCustomerReady] failed: ${err.message}`);
     }
+  }
+
+  /**
+   * Get order history by customer email — no auth, public
+   * Searches orders where notes contains "Email: xxx"
+   */
+  async getOrdersByEmail(email) {
+    if (!email) throw new AppError("Email is required", 400, "EMAIL_REQUIRED");
+
+    const orders = await prisma.order.findMany({
+      where: {
+        deletedAt: null,
+        notes: { contains: `Email: ${email}`, mode: "insensitive" },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      include: {
+        table:      { select: { id: true, number: true, area: true } },
+        orderItems: { select: { itemName: true, quantity: true, itemPrice: true, subtotal: true } },
+        bill:       { select: { id: true, billNumber: true, total: true, paymentMode: true, paidAt: true } },
+      },
+    });
+
+    return orders.map(o => ({
+      orderId:      o.id,
+      orderNumber:  o.orderNumber,
+      status:       o.status,
+      tableNumber:  o.table?.number,
+      customerName: o.customerName,
+      total:        o.total,
+      createdAt:    o.createdAt,
+      trackingUrl:  `${FRONTEND_URL}/track/${o.orderNumber}`,
+      items:        o.orderItems.map(i => ({
+        name:     i.itemName,
+        quantity: i.quantity,
+        subtotal: i.subtotal,
+      })),
+      bill: o.bill ? {
+        billNumber:  o.bill.billNumber,
+        total:       o.bill.total,
+        paymentMode: o.bill.paymentMode,
+        paidAt:      o.bill.paidAt,
+      } : null,
+    }));
   }
 }
 

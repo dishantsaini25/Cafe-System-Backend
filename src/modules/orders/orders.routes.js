@@ -16,6 +16,10 @@ router.post(
   ordersPublicController.createPublicOrder.bind(ordersPublicController)
 );
 router.get(
+  "/public/history",
+  ordersPublicController.getOrdersByEmail.bind(ordersPublicController)
+);
+router.get(
   "/public/:orderNumber/status",
   ordersPublicController.getPublicOrderStatus.bind(ordersPublicController)
 );

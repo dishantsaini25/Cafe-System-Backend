@@ -29,6 +29,12 @@ class OrdersPublicController {
     );
     return successResponse(res, status, "Order status retrieved");
   }
+
+  /** GET /orders/public/history?email=... — customer order history by email (no auth) */
+  async getOrdersByEmail(req, res) {
+    const orders = await ordersPublicService.getOrdersByEmail(req.query.email);
+    return successResponse(res, orders, "Order history retrieved");
+  }
 }
 
 module.exports = new OrdersPublicController();

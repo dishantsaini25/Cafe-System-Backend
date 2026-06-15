@@ -16,7 +16,8 @@ const createPublicOrderSchema = z.object({
   qrCodeId:      z.string().min(1, "QR code ID is required"),
   sessionId:     z.string().min(1, "Session ID is required"),
   customerName:  z.string().min(1, "Name is required").max(100),
-  customerPhone: z.string().regex(/^\+?[0-9]{10,15}$/, "Enter a valid mobile number"),
+  customerPhone: z.string().regex(/^\+?[0-9]{10,15}$/, "Enter a valid mobile number").optional().nullable(),
+  customerEmail: z.string().email("Enter a valid email address").optional().nullable(),
   memberCount:   z.number().int().min(1).max(20).default(1),
   notes:         z.string().max(500).optional().nullable(),
   items: z
@@ -28,6 +29,9 @@ const createPublicOrderSchema = z.object({
       })
     )
     .min(1, "Order must have at least one item"),
-});
+}).refine(
+  data => data.customerPhone || data.customerEmail,
+  { message: "Please provide either a mobile number or email address for order tracking", path: ["customerContact"] }
+);
 
 module.exports = { createPublicOrderSchema };
