@@ -530,6 +530,40 @@ model FileUpload {
 }
 
 // ==========================================
+// REVIEW / FEEDBACK MODELS
+// ==========================================
+
+model ReviewTemplate {
+  id        String   @id @default(uuid())
+  rating    Int      // 1–5
+  comment   String
+  category  String   @default("General") // Food, Service, Vibe, General
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([rating])
+  @@index([isActive])
+  @@map("review_templates")
+}
+
+model PrivateFeedback {
+  id             String    @id @default(uuid())
+  customerName   String
+  customerPhone  String?
+  rating         Int       // 1–3 (negative only stored privately)
+  comment        String
+  isResolved     Boolean   @default(false)
+  resolvedAt     DateTime?
+  resolvedById   String?
+  createdAt      DateTime  @default(now())
+
+  @@index([isResolved])
+  @@index([createdAt])
+  @@map("private_feedback")
+}
+
+// ==========================================
 // PRINT JOB MODEL
 // ==========================================
 

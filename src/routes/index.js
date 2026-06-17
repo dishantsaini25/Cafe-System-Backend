@@ -17,6 +17,7 @@ const notificationsRoutes = require("../modules/notifications/notifications.rout
 const settingsRoutes      = require("../modules/settings/settings.routes");
 const printRoutes         = require("../modules/print/print.routes");
 const searchRoutes        = require("../modules/search/search.routes");
+const reviewsRoutes       = require("../modules/reviews/reviews.routes");
 
 // ── Mount ─────────────────────────────────────────────────────────────────────
 router.use("/auth",          authRoutes);
@@ -33,5 +34,6 @@ router.use("/notifications", notificationsRoutes);
 router.use("/settings",      settingsRoutes);
 router.use("/print",         printRoutes);
 router.use("/search",        searchRoutes);
+router.use("/reviews",       reviewsRoutes);
 
 module.exports = router;
