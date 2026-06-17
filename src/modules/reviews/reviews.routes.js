@@ -27,11 +27,11 @@ router.post("/private",   validate(privateFeedbackSchema), reviewsController.sub
 // ── ADMIN routes ──────────────────────────────────────────────────────────────
 router.use(authenticate);
 
-router.get(    "/admin/feedback",              authorize("SETTINGS", "VIEW"),   reviewsController.getAllFeedback.bind(reviewsController));
-router.patch(  "/admin/feedback/:id/resolve",  authorize("SETTINGS", "EDIT"),   reviewsController.resolveFeedback.bind(reviewsController));
-router.get(    "/admin/templates",             authorize("SETTINGS", "VIEW"),   reviewsController.getAllTemplates.bind(reviewsController));
-router.post(   "/admin/templates",             authorize("SETTINGS", "CREATE"), validate(templateSchema), reviewsController.createTemplate.bind(reviewsController));
-router.put(    "/admin/templates/:id",         authorize("SETTINGS", "EDIT"),   reviewsController.updateTemplate.bind(reviewsController));
-router.delete( "/admin/templates/:id",         authorize("SETTINGS", "DELETE"), reviewsController.deleteTemplate.bind(reviewsController));
+router.get(    "/admin/feedback",              authorize("REVIEWS", "VIEW"),   reviewsController.getAllFeedback.bind(reviewsController));
+router.patch(  "/admin/feedback/:id/resolve",  authorize("REVIEWS", "EDIT"),   reviewsController.resolveFeedback.bind(reviewsController));
+router.get(    "/admin/templates",             authorize("REVIEWS", "VIEW"),   reviewsController.getAllTemplates.bind(reviewsController));
+router.post(   "/admin/templates",             authorize("REVIEWS", "CREATE"), validate(templateSchema), reviewsController.createTemplate.bind(reviewsController));
+router.put(    "/admin/templates/:id",         authorize("REVIEWS", "EDIT"),   reviewsController.updateTemplate.bind(reviewsController));
+router.delete( "/admin/templates/:id",         authorize("REVIEWS", "DELETE"), reviewsController.deleteTemplate.bind(reviewsController));
 
 module.exports = router;

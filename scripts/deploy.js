@@ -43,6 +43,9 @@ async function main() {
   // Step 2: Run migrations (safe — only applies pending ones)
   run("node_modules/.bin/prisma migrate deploy", "Database Migrations");
 
+  // Step 2b: Ensure REVIEWS permissions exist (idempotent)
+  run("node prisma/seed-reviews-permissions.js", "Reviews Permissions Sync");
+
   // Step 3: Seed if DB is empty (check user count)
   const prisma = new PrismaClient();
   try {

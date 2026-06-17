@@ -60,6 +60,11 @@ const PERMISSIONS = [
   { module: "PRINT",         action: "VIEW" },
   { module: "PRINT",         action: "CREATE" },
   { module: "PRINT",         action: "EDIT" },
+  // Reviews
+  { module: "REVIEWS",       action: "VIEW" },
+  { module: "REVIEWS",       action: "CREATE" },
+  { module: "REVIEWS",       action: "EDIT" },
+  { module: "REVIEWS",       action: "DELETE" },
 ];
 
 // ── Role → permission sets ────────────────────────────────────────────────────
@@ -83,6 +88,7 @@ const ROLE_PERMISSIONS = {
     "NOTIFICATIONS:VIEW",
     "SETTINGS:VIEW",
     "PRINT:VIEW", "PRINT:CREATE", "PRINT:EDIT",
+    "REVIEWS:VIEW", "REVIEWS:CREATE", "REVIEWS:EDIT", "REVIEWS:DELETE",
   ],
 
   "Cashier": [

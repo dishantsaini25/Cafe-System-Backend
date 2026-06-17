@@ -31,16 +31,21 @@ class ReviewsService {
 
   // ── Admin: get all private feedback ────────────────────────────────────
   async getAllFeedback({ page = 1, limit = 20, resolved } = {}) {
-    const skip = (page - 1) * limit;
-    const where = resolved !== undefined ? { isResolved: resolved === "true" } : {};
+    const p    = Math.max(1, parseInt(page)  || 1);
+    const l    = Math.min(100, parseInt(limit) || 20);
+    const skip = (p - 1) * l;
+    // resolved param: "true" → true, "false" → false, "" or undefined → no filter
+    let where = {};
+    if (resolved === "true")  where = { isResolved: true };
+    if (resolved === "false") where = { isResolved: false };
     const [items, total] = await Promise.all([
       prisma.privateFeedback.findMany({
-        where, skip, take: limit,
+        where, skip, take: l,
         orderBy: { createdAt: "desc" },
       }),
       prisma.privateFeedback.count({ where }),
     ]);
-    return { items, pagination: { page, limit, total } };
+    return { items, pagination: { page: p, limit: l, total } };
   }
 
   // ── Admin: mark feedback resolved ──────────────────────────────────────
@@ -55,16 +60,20 @@ class ReviewsService {
 
   // ── Admin: get all templates (with pagination) ─────────────────────────
   async getAllTemplates({ page = 1, limit = 50, rating } = {}) {
-    const skip = (page - 1) * limit;
-    const where = rating ? { rating: parseInt(rating) } : {};
+    const p    = Math.max(1, parseInt(page)  || 1);
+    const l    = Math.min(100, parseInt(limit) || 50);
+    const skip = (p - 1) * l;
+    const where = (rating && !isNaN(parseInt(rating)))
+      ? { rating: parseInt(rating) }
+      : {};
     const [items, total] = await Promise.all([
       prisma.reviewTemplate.findMany({
-        where, skip, take: limit,
+        where, skip, take: l,
         orderBy: [{ rating: "asc" }, { createdAt: "desc" }],
       }),
       prisma.reviewTemplate.count({ where }),
     ]);
-    return { items, pagination: { page, limit, total } };
+    return { items, pagination: { page: p, limit: l, total } };
   }
 
   // ── Admin: create template ──────────────────────────────────────────────

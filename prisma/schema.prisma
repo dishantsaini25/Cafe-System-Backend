@@ -110,6 +110,7 @@ enum PermissionModule {
   ROLES
   AUDIT
   PRINT
+  REVIEWS
 }
 
 enum AuditAction {
