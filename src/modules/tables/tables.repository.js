@@ -9,6 +9,16 @@ class TablesRepository {
       orderBy: { number: "asc" },
       include: {
         _count: { select: { orders: { where: { status: { notIn: ["SERVED", "CLOSED", "CANCELLED"] } } } } },
+        orders: {
+          where:   { status: { notIn: ["CLOSED", "CANCELLED"] } },
+          orderBy: { createdAt: "desc" },
+          take:    1,
+          select: {
+            id: true, orderNumber: true, status: true,
+            total: true, customerName: true, createdAt: true,
+            orderItems: { select: { itemName: true, quantity: true }, take: 5 },
+          },
+        },
       },
     });
   }
@@ -66,7 +76,7 @@ class TablesRepository {
   async checkOut(id) {
     return prisma.table.update({
       where: { id },
-      data:  { sessionId: null, sessionAt: null, status: "FREE" },
+      data:  { sessionId: null, sessionAt: null, status: "FREE", currentOrderId: null },
     });
   }
 

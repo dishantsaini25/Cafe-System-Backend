@@ -155,8 +155,9 @@ class OrdersPublicService {
       itemData
     );
 
-    /* 6. Table OCCUPIED */
+    /* 6. Table OCCUPIED + set currentOrderId */
     await tablesRepository.updateStatus(table.id, "OCCUPIED");
+    await prisma.table.update({ where: { id: table.id }, data: { currentOrderId: order.id } });
     await cache.del("all_tables");
 
     /* 7. Socket.io events */

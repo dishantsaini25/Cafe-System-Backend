@@ -26,6 +26,7 @@ enum TableStatus {
   FREE
   OCCUPIED
   RESERVED
+  BILL_PENDING
 }
 
 enum TableArea {
@@ -293,6 +294,7 @@ model Table {
   qrGeneratedAt  DateTime?
   sessionId      String?     // active guest session — set on check-in, cleared on check-out
   sessionAt      DateTime?   // when the session started
+  currentOrderId String?     // live order tied to this table (set on order, cleared on checkout)
   isActive       Boolean     @default(true)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt

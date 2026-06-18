@@ -20,6 +20,7 @@ class TablesService {
     const result = tables.map((t) => ({
       ...t,
       activeOrders: t._count?.orders || 0,
+      currentOrder: t.orders?.[0] || null,
       _count: undefined,
     }));
     await cache.set(CACHE_KEY, result, CACHE_TTL);

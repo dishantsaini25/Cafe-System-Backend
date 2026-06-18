@@ -83,16 +83,25 @@ class BillingService {
     // Mark order as CLOSED
     await ordersRepository.updateStatus(data.orderId, "CLOSED");
 
+    // Mark table as BILL_PENDING → triggers heatmap red state
+    await prisma.table.update({
+      where: { id: order.tableId },
+      data:  { status: "BILL_PENDING" },
+    });
+
     // Auto-generate invoice
     invoicesService.createFromBill(bill.id).catch((err) =>
       logger.error("Auto invoice generation failed:", err.message)
     );
 
-    // Real-time event
+    // Real-time event — update heatmap
     const io = getSocketInstance();
     if (io) {
       io.of("/admin").to("admin").emit("billing:created", bill);
       io.of("/admin").to("admin").emit("dashboard:update", { type: "new_bill" });
+      io.of("/admin").to("admin").emit("table:status", {
+        tableId: order.tableId, status: "BILL_PENDING",
+      });
     }
 
     // Notification job
