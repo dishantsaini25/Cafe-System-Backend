@@ -3,6 +3,7 @@
 const billingRepository = require("./billing.repository");
 const ordersRepository = require("../orders/orders.repository");
 const invoicesService = require("../invoices/invoices.service");
+const loyaltyService = require("../loyalty/loyalty.service");
 const { generateBillNumber, calculateGST, getDateFilter } = require("../../utils/helpers");
 const { NotFoundError, ConflictError, AppError } = require("../../utils/errors");
 const { getSocketInstance } = require("../../sockets");
@@ -101,6 +102,17 @@ class BillingService {
     this.autoPrintBill(bill).catch((err) =>
       logger.error("Auto Bill print failed:", err.message)
     );
+
+    // Award loyalty stamp (fire-and-forget)
+    if (customerPhone && customerPhone !== "—") {
+      loyaltyService.processOrder(customerPhone, order.customerName, total)
+        .then(result => {
+          if (result?.earnedStamp) {
+            logger.info(`[Loyalty] Stamp awarded to ${customerPhone} — total stamps: ${result.card.stampsCount}`);
+          }
+        })
+        .catch(err => logger.warn(`[Loyalty] stamp processing failed: ${err.message}`));
+    }
 
     logger.info(`Bill created: ${bill.billNumber} for ${order.customerName || "Guest"}`);
     return bill;

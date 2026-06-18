@@ -269,6 +269,8 @@ model MenuItem {
   // Relations
   category   Category    @relation(fields: [categoryId], references: [id])
   orderItems OrderItem[]
+  upsellAsTrigger   UpsellPair[] @relation("UpsellTrigger")
+  upsellAsSuggested UpsellPair[] @relation("UpsellSuggested")
 
   @@index([categoryId])
   @@index([isAvailable])
@@ -562,6 +564,43 @@ model PrivateFeedback {
   @@index([isResolved])
   @@index([createdAt])
   @@map("private_feedback")
+}
+
+// ==========================================
+// UPSELL & LOYALTY MODELS
+// ==========================================
+
+model UpsellPair {
+  id              String   @id @default(uuid())
+  triggerItemId   String   // when this item is added to cart
+  suggestedItemId String   // suggest this item
+  message         String?  // custom popup message (optional)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  triggerItem   MenuItem @relation("UpsellTrigger",   fields: [triggerItemId],   references: [id], onDelete: Cascade)
+  suggestedItem MenuItem @relation("UpsellSuggested", fields: [suggestedItemId], references: [id], onDelete: Cascade)
+
+  @@unique([triggerItemId, suggestedItemId])
+  @@index([triggerItemId])
+  @@index([isActive])
+  @@map("upsell_pairs")
+}
+
+model LoyaltyCard {
+  id           String   @id @default(uuid())
+  phone        String   @unique  // customer identifier
+  customerName String?
+  stampsCount  Int      @default(0)
+  totalSpent   Decimal  @default(0) @db.Decimal(10, 2)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([phone])
+  @@index([isActive])
+  @@map("loyalty_cards")
 }
 
 // ==========================================
